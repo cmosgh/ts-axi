@@ -2,6 +2,7 @@ import { relative, sep } from "node:path";
 import { bool, expectPositionals, flag, intFlag, parseArgs } from "../args.js";
 import type { CommandContext } from "../context.js";
 import { importerClosure } from "../importers.js";
+import { exportsCommand, EXPORTS_HELP } from "./exports.js";
 import { isPlainLocal, isTextualCandidate, onAliasLine, isUntyped, textualCount, textualNeedle, textualHint, textualLine, textualMatches, textualScan, textualScanHint, type TextualCount, type Unresolved } from "./impact.js";
 import { findOutsideProject, nearestTsconfig, type CallSite, type SemanticProject } from "../project.js";
 import { viaLine } from "../references.js";
@@ -60,6 +61,7 @@ const VIA_DOC = `via_interface: n (Iface.member) = References through an interfa
   templates: n usages in m files = template uses (.html .htm .ejs .hbs .njk .pug) of a directive or component (<wap-select / wap-select / data-wap-select), its bindings (fallback-display-property= on that tag), a controller (ng-controller) or a filter (| money) - also for a function registered by identifier (.directive('fancyBox', fancyBox)), under the registered name; refs --grep lists them in unresolved`;
 
 export const REFS_HELP = `usage: ts-axi refs <name | Class.member | path:line[:col]> [flags]
+       ts-axi refs --exports <file> [--outside <dir>]... [--members] = References to every export of a barrel from outside its project (below)
 flags[15]:
   ${SHARED_FLAGS}
   --implementations (lists implementations[n]{file,line,symbol} instead of the count)
@@ -78,7 +80,8 @@ examples[4]:
   ts-axi refs src/models/user.ts:12
   ts-axi refs parse --in src/models
   ts-axi refs runSync --limit 200
-`;
+
+${EXPORTS_HELP}`;
 
 export const CALLERS_HELP = `usage: ts-axi callers <name | Class.member | path:line[:col]> [flags]
 flags[14]:
@@ -107,6 +110,7 @@ interface Resolved {
 type Mode = "refs" | "calls";
 
 export async function refsCommand(args: string[], ctx: CommandContext): Promise<string> {
+  if (args.some((a) => a === "--exports" || a.startsWith("--exports="))) return exportsCommand(args, ctx);
   return run(args, ctx, "refs");
 }
 

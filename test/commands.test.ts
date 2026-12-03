@@ -1233,6 +1233,71 @@ describe("workspace (Nx + pnpm fixture)", () => {
     const callers = toon((await r.run("callers", "formatMoney")).stdout);
     expect(files(callers)).not.toContain("services/reports/src/summary.ts");
   });
+
+  describe("refs --exports", () => {
+    const at = (data: Payload, key = "refs") => (data[key] as Payload[]).map((r) => `${r["symbol"]} ${r["at"]}`);
+
+    it("lists References to every export from outside the barrel's project, by caller project", async () => {
+      const data = toon((await ws.run("refs", "--exports", "libs/shared/src/index.ts")).stdout);
+      expect(data).toMatchObject({ exports: "libs/shared/src/index.ts", project: "shared", excluded: "libs/shared", exported: 3, refs_total: 4, projects: 3, unused_outside: "1 (roundCents)", test_refs: "1 in 1 files" });
+      expect(at(data)).toEqual([
+        "Money services/billing/src/invoice.ts:3",
+        "formatMoney services/billing/src/invoice.ts:4",
+        "formatMoney services/reports/src/summary.ts:3",
+        "formatMoney apps/web/src/main.ts:3",
+      ]);
+      expect((data["refs"] as Payload[])[1]).toMatchObject({ project: "billing", caller: "invoiceLine" });
+    });
+
+    it("--outside drops more dirs and --tests lists the test rows", async () => {
+      const data = toon((await ws.run("refs", "--exports", "libs/shared/src/index.ts", "--outside", "apps/web", "--tests")).stdout);
+      expect(data["excluded"]).toBe("libs/shared; apps/web");
+      expect(at(data)).toContain("formatMoney services/billing/src/invoice.spec.ts:4");
+      expect(at(data).some((r) => r.includes("apps/web"))).toBe(false);
+    });
+
+    it("--members adds class members; a module imports array is its own row type", async () => {
+      const r = workspace();
+      writeFileSync(join(r.dir, "libs/shared/src/lib/store.ts"), [
+        "export function Module(meta: { imports: unknown[] }) { return (target: unknown) => target; }",
+        "export class Store {",
+        "  save(v: number): number { return v; }",
+        "  private hidden(): void {}",
+        "}",
+        "export class StoreModule {}",
+        "",
+      ].join("\n"));
+      r.edit("libs/shared/src/index.ts", 'export * from "./lib/money";', 'export * from "./lib/money";\nexport * from "./lib/store";');
+      writeFileSync(join(r.dir, "services/reports/src/use.ts"), [
+        'import { Module, Store, StoreModule } from "@acme/shared";',
+        "@Module({ imports: [StoreModule] })",
+        "export class ReportsModule {}",
+        "export class Writer {",
+        "  constructor(private store: Store) {}",
+        "  write(): number {",
+        "    return this.store.save(1);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"));
+      const plain = toon((await r.run("refs", "--exports", "libs/shared/src/index.ts")).stdout);
+      expect(at(plain)).not.toContain("Store.save services/reports/src/use.ts:7");
+      expect((await r.run("refs", "--exports", "libs/shared/src/index.ts")).stdout).toContain("--members");
+      const data = toon((await r.run("refs", "--exports", "libs/shared/src/index.ts", "--members")).stdout);
+      expect(at(data)).toContain("Store.save services/reports/src/use.ts:7");
+      expect((data["refs"] as Payload[]).find((x) => x["symbol"] === "Store.save")).toMatchObject({ project: "reports", caller: "Writer.write" });
+      expect(at(data, "module_imports")).toEqual(["StoreModule services/reports/src/use.ts:2"]);
+      expect(at(data).some((x) => x.startsWith("Store.hidden"))).toBe(false);
+    });
+
+    it("validates the file before building a program", async () => {
+      const missing = await ws.run("refs", "--exports", "libs/nope/index.ts");
+      expect(missing.exitCode).toBe(1);
+      expect(missing.stdout).toContain("file not found");
+      const stray = await ws.run("refs", "Foo", "--exports", "libs/shared/src/index.ts");
+      expect(stray.exitCode).toBe(2);
+    });
+  });
 });
 
 describe("anchor", () => {
