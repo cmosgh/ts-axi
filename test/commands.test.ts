@@ -475,6 +475,17 @@ describe("impact", () => {
     expect(data["local_only"]).toBe("2 (join added; brandNew added)");
   });
 
+  it("counts Test-file local_only Changes apart; --local lists them all as rows", async () => {
+    const r = repo();
+    r.write("src/fresh.ts", "export function brandNew(): number {\n  return 1;\n}\n");
+    r.write("src/fresh.spec.ts", "const fixtureUrl = \"http://x\";\nexport function helper(): string {\n  return fixtureUrl;\n}\n");
+    const data = await impact(r);
+    expect(data).toMatchObject({ local_only: "1 (brandNew added)", local_only_tests: 2 });
+    const rows = (await impact(r, "--local"))["local_only"] as Rows;
+    expect(rows).toContainEqual({ symbol: "brandNew", change: "added", at: "src/fresh.ts:1", exported: true, test: false });
+    expect(rows.filter((x) => x["test"]).map((x) => x["symbol"]).sort()).toEqual(["fixtureUrl", "helper"]);
+  });
+
   it("classifies an interface edit as type, ordered after exported signature changes", async () => {
     const r = repo();
     r.edit("src/models/types.ts", "createdAt: number;", "createdAt: Date;");
