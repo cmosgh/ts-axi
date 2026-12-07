@@ -486,6 +486,24 @@ describe("impact", () => {
     expect(rows.filter((x) => x["test"]).map((x) => x["symbol"]).sort()).toEqual(["fixtureUrl", "helper"]);
   });
 
+  it("--lost lists unchanged Declarations whose last non-test Reference the diff removed", async () => {
+    const r = repo();
+    // The import stays: a binding is not a use.
+    r.edit("src/dynamic.ts", 'return syncAll([["a"], ["b"]]);', "return 0;");
+    expect(await impact(r)).not.toHaveProperty("lost_callers");
+    const data = await impact(r, "--lost");
+    // runSync lost a Reference too but kickoff still calls it.
+    expect(data["lost_callers"]).toEqual([{ symbol: "syncAll", kind: "function", at: "src/services/sync.ts:16", removed: "src/dynamic.ts:11", test_refs: 0 }]);
+    r.write("src/services/sync-all.test.ts", 'import { syncAll } from "./sync";\n\nexport const ok = syncAll([]) === 0;\n');
+    expect((await impact(r, "--lost"))["lost_callers"]).toEqual([expect.objectContaining({ symbol: "syncAll", test_refs: 1 })]);
+  });
+
+  it("--lost leaves out Declarations that keep a non-test Reference", async () => {
+    const r = repo();
+    r.edit("src/dynamic.ts", 'export const kickoff = (): number => runSync("1,2");', "export const kickoff = (): number => 0;");
+    expect((await impact(r, "--lost"))["lost_callers"]).toBe(0);
+  });
+
   it("classifies an interface edit as type, ordered after exported signature changes", async () => {
     const r = repo();
     r.edit("src/models/types.ts", "createdAt: number;", "createdAt: Date;");

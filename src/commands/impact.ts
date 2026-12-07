@@ -30,6 +30,7 @@ import { isTemplatePath, loadTemplates, templateTarget, templateUsages, usagesIn
 import { walkFiles } from "../walk.js";
 import { contextOf, DIAGNOSTICS_DOC, diagnosticsFields, lineOf, open, projectFields, type Opened } from "./common.js";
 import { outsideFiles } from "./miss.js";
+import { lostRows, lostTargets, type LostRow } from "../lost.js";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 500;
@@ -42,8 +43,8 @@ input:
   (none) = working tree vs HEAD (staged + unstaged + untracked); --staged = index vs HEAD
   <git-range> = any git diff range (main...HEAD, abc123, v1..v2); - = unified diff on stdin (needs the after side checked out)
   analysis is of the current checkout - for a range whose head is not the working tree, check that head out first
-flags[11]:
-  --staged, --size (adds size{files,hunks,lines_added,lines_removed,patch_chars,exported_signature_changes,removed_symbols} - hunks are counted at zero context for a git source, as given for -; untracked files count as added),--via (adds References through an interface or base member to refs[n] with a via column), --depth <1-3> (callers_depthN[n]{file,count} for N > 1), --limit <1-${MAX_LIMIT}> (default ${DEFAULT_LIMIT} ref rows across the report), --grep (adds unresolved[n]{file,line,context} - textual matches that are not References; also searches .astro/.vue/.svelte/.mdx/.html), --test-glob <glob> (repeatable), --fields <kind,exported,refs_total,via,files,tests|all> (extra changed[n] columns), --diagnostics (lists the TypeScript errors behind diagnostics), --local (local_only as rows), -P <tsconfig>, --json
+flags[12]:
+  --staged, --size (adds size{files,hunks,lines_added,lines_removed,patch_chars,exported_signature_changes,removed_symbols} - hunks are counted at zero context for a git source, as given for -; untracked files count as added),--via (adds References through an interface or base member to refs[n] with a via column), --depth <1-3> (callers_depthN[n]{file,count} for N > 1), --limit <1-${MAX_LIMIT}> (default ${DEFAULT_LIMIT} ref rows across the report), --grep (adds unresolved[n]{file,line,context} - textual matches that are not References; also searches .astro/.vue/.svelte/.mdx/.html), --test-glob <glob> (repeatable), --fields <kind,exported,refs_total,via,files,tests|all> (extra changed[n] columns), --diagnostics (lists the TypeScript errors behind diagnostics), --local (local_only as rows), --lost (adds lost_callers - builds a second program for the before side), -P <tsconfig>, --json
 output:
   base, head, changes (count), changed[n]{symbol,change,at,refs_outside} by default; --fields adds columns in place, --fields all gives {symbol,kind,change,exported,at,refs_total,refs_outside,via,files,tests}
   change = signature | removed | type | added | body | modified (before unavailable) - riskiest first
@@ -52,6 +53,7 @@ output:
   refs[n]{symbol,file,line,context} = References outside the change set; truncated + refs_shown + refs_outside_total when cut
   notes[n]{symbol,note} = a signature change of a member that implements an interface or base member (the contract may break)
   local_only = Changes with no Reference outside the change set, those declared in Test files counted in local_only_tests; --local lists all as local_only[n]{symbol,change,at,exported,test}; file_level[n]{file,lines} = changed lines outside any Declaration
+  lost_callers[n]{symbol,kind,at,removed,test_refs} (--lost) = Declarations the diff does not change whose last non-test Reference it removed (removed = that Reference, before side); test_refs = Test file References left
   blind_spots[n]{symbol,file,line,reason} = uses the checker cannot follow (any; string keys; unresolved export *)
   templates = column added only when a changed Symbol is one templates name (directive, component, binding, controller, filter): its usages in .html/.htm/.ejs/.hbs/.njk/.pug files; - for other rows; such a Change is never local_only
   template_changes[n]{file,symbols} = templates in the diff that use a changed directive, binding, controller or filter - review them with that change
@@ -78,6 +80,7 @@ const SPECS = [
   { name: "--fields" },
   { name: "--size", boolean: true },
   { name: "--local", boolean: true },
+  { name: "--lost", boolean: true },
   { name: "--diagnostics", boolean: true },
   { name: "-P" },
 ];
@@ -580,6 +583,21 @@ function localOnlyFields(rows: Row[], inTest: (r: Row) => boolean, asRows: boole
   };
 }
 
+/** `--lost`: before-side References on removed lines, then which of their unchanged targets have no non-test Reference left. */
+function lostCallers(cwd: string, parsed: ParsedArgs, opened: Opened, analysed: FileInput[], declChanges: DeclChange[], main?: SemanticProject): LostRow[] {
+  const changed = new Set(declChanges.map((c) => `${c.file}#${c.key}`));
+  const targets = lostTargets(opened.root, analysed, changed, () => {
+    const base = open(cwd, parsed);
+    const seeds = analysed.filter((f) => f.before.length > 0).map((f) => base.index.abs(f.oldPath ?? f.path));
+    return { index: base.index, semantic: semanticFor(base, seeds, 0).semantic };
+  }, (f) => isTestFile(f, opened.settings));
+  if (targets.length === 0) return [];
+  const semantic = main && !opened.index.project.scope
+    ? main
+    : semanticFor(opened, [...new Set(targets.map((t) => opened.index.abs(t.file)))], IMPACT_HOPS).semantic;
+  return lostRows(targets, opened.index, semantic, (f) => isTestFile(f, opened.settings));
+}
+
 function capped<T>(key: string, rows: T[]): Record<string, unknown> {
   return {
     [key]: rows.length === 0 ? 0 : rows.slice(0, SIDE_ROWS),
@@ -653,6 +671,7 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
   const depth = intFlag(parsed, "--depth", 1, { min: 1, max: 3 });
   const grep = bool(parsed, "--grep");
   const showVia = bool(parsed, "--via");
+  const lost = bool(parsed, "--lost");
   const started = performance.now();
 
   const opened = open(ctx.cwd, parsed);
@@ -734,6 +753,7 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
       block({
         ...header,
         ...(fileLevel.length > 0 ? { file_level: fileLevel } : {}),
+        ...(lost ? capped("lost_callers", lostCallers(ctx.cwd, parsed, opened, analysed, declChanges)) : {}),
         ...skippedBlock,
         elapsed_ms: Math.round(performance.now() - started),
       }),
@@ -945,6 +965,7 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
       ...(notes.length > 0 ? { notes } : {}),
       ...localOnlyFields(localOnly, (r) => isTestFile(r.change.file, opened.settings), bool(parsed, "--local")),
       ...(fileLevel.length > 0 ? { file_level: fileLevel } : {}),
+      ...(lost ? capped("lost_callers", lostCallers(ctx.cwd, parsed, opened, analysed, declChanges, semantic)) : {}),
       ...(templateChanges.length > 0 ? capped("template_changes", templateChanges) : {}),
       ...capped("blind_spots", spots),
       ...(grep ? capped("unresolved", unresolved) : {}),
