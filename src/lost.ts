@@ -13,8 +13,10 @@ export interface LostTarget {
   /** Head-side repo-relative file of the Declaration. */
   file: string;
   key: string;
-  /** First removed Reference, `file:line` on the before side. */
+  /** First removed non-test use, `file:line` on the before side. */
   removed: string;
+  /** Head-side files declaring the classes and interfaces its class extends or implements: callers through them import those. */
+  bases: string[];
 }
 
 export interface LostRow {
@@ -93,13 +95,15 @@ export function lostTargets(
     const removedIn = new Map(files.map((f) => [f.oldPath ?? f.path, f.before] as const));
     const found = new Map<string, LostTarget>();
     for (const f of files) {
-      if (f.before.length === 0 || typeof f.beforeText !== "string") continue;
       const beforePath = f.oldPath ?? f.path;
+      // Only a removed non-test use can cost a Declaration its last production caller.
+      if (f.before.length === 0 || typeof f.beforeText !== "string" || isTest(beforePath)) continue;
       const abs = index.abs(beforePath);
       const sf = semantic.program.getSourceFile(abs);
       if (!sf) continue;
       const visit = (node: ts.Node): void => {
         if (ts.isIdentifier(node)) {
+          if (isBindingNode(node)) return;
           const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
           if (inRanges(f.before, line)) resolve(node.getStart(sf), `${beforePath}:${line}`);
           return;
@@ -116,11 +120,10 @@ export function lostTargets(
         const file = headPath.get(decl.file) ?? decl.file;
         const key = matchKey(decl);
         const id = `${file}#${key}`;
-        // Test-file Declarations have no non-test uses to lose; a non-test removed site wins over a test one.
-        if (changed.has(id) || isTest(file) || at === `${decl.file}:${decl.nameLine}`) return;
-        const prior = found.get(id);
-        if (prior && !(isTest(prior.removed.replace(/:\d+$/, "")) && !isTest(beforePath))) return;
-        found.set(id, { file, key, removed: at });
+        // Test-file Declarations have no non-test uses to lose.
+        if (changed.has(id) || found.has(id) || isTest(file) || at === `${decl.file}:${decl.nameLine}`) return;
+        const bases = heritageFiles(semantic, def.absFile, def.pos).map((b) => headPath.get(b) ?? b);
+        found.set(id, { file, key, removed: at, bases });
       };
       visit(sf);
     }
@@ -130,19 +133,42 @@ export function lostTargets(
   }
 }
 
+/** Files declaring what the class around `pos` extends or implements (one level), repo-relative. */
+function heritageFiles(semantic: SemanticProject, abs: string, pos: number): string[] {
+  const sf = semantic.program.getSourceFile(abs);
+  if (!sf) return [];
+  let node: ts.Node | undefined = nodeAt(sf, pos);
+  while (node && !ts.isClassLike(node)) node = node.parent;
+  if (!node) return [];
+  const files = new Set<string>();
+  for (const clause of node.heritageClauses ?? []) {
+    for (const type of clause.types) {
+      const def = semantic.definitionAt(abs, type.expression.getStart(sf));
+      if (def && def.line > 0 && !def.file.includes("node_modules/")) files.add(def.file);
+    }
+  }
+  return [...files];
+}
+
+function nodeAt(sf: ts.SourceFile, pos: number): ts.Node {
+  let node: ts.Node = sf;
+  for (;;) {
+    const child = node.getChildren(sf).find((c) => c.getStart(sf) <= pos && pos < c.getEnd());
+    if (!child) return node;
+    node = child;
+  }
+}
+
+function isBindingNode(node: ts.Node): boolean {
+  const p = node.parent;
+  return !!p && (ts.isImportSpecifier(p) || ts.isImportClause(p) || ts.isNamespaceImport(p) || ts.isExportSpecifier(p) || ts.isImportEqualsDeclaration(p));
+}
+
 /** An import or re-export binding: it names the Symbol without using it. */
 function isBinding(semantic: SemanticProject, abs: string, line: number, col: number): boolean {
   const sf = semantic.program.getSourceFile(abs);
   if (!sf) return false;
-  const pos = sf.getPositionOfLineAndCharacter(line - 1, col - 1);
-  let node: ts.Node = sf;
-  for (;;) {
-    const child = node.getChildren(sf).find((c) => c.getStart(sf) <= pos && pos < c.getEnd());
-    if (!child) break;
-    node = child;
-  }
-  const p = node.parent;
-  return !!p && (ts.isImportSpecifier(p) || ts.isImportClause(p) || ts.isNamespaceImport(p) || ts.isExportSpecifier(p) || ts.isImportEqualsDeclaration(p));
+  return isBindingNode(nodeAt(sf, sf.getPositionOfLineAndCharacter(line - 1, col - 1)));
 }
 
 /** Head side: targets that still exist and have no non-test use left (direct or via a base member; import bindings are not uses). */

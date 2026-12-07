@@ -594,7 +594,7 @@ function lostCallers(cwd: string, parsed: ParsedArgs, opened: Opened, analysed: 
   if (targets.length === 0) return [];
   const semantic = main && !opened.index.project.scope
     ? main
-    : semanticFor(opened, [...new Set(targets.map((t) => opened.index.abs(t.file)))], IMPACT_HOPS).semantic;
+    : semanticFor(opened, [...new Set(targets.flatMap((t) => [t.file, ...t.bases]).map((f) => opened.index.abs(f)))], IMPACT_HOPS).semantic;
   return lostRows(targets, opened.index, semantic, (f) => isTestFile(f, opened.settings));
 }
 

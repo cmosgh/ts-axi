@@ -498,6 +498,16 @@ describe("impact", () => {
     expect((await impact(r, "--lost"))["lost_callers"]).toEqual([expect.objectContaining({ symbol: "syncAll", test_refs: 1 })]);
   });
 
+  it("--lost ignores removed test uses: a function only tests called is not a lost production caller", async () => {
+    const r = repo();
+    r.write("src/services/only.ts", "export function onlyTested(): number {\n  return 1;\n}\n");
+    r.write("src/services/only.test.ts", 'import { onlyTested } from "./only";\n\nexport const ok = onlyTested() === 1;\n');
+    r.git("add", "-A");
+    r.git("commit", "-q", "-m", "only");
+    r.edit("src/services/only.test.ts", "export const ok = onlyTested() === 1;", "export const ok = true;");
+    expect((await impact(r, "--lost"))["lost_callers"]).toBe(0);
+  });
+
   it("--lost leaves out Declarations that keep a non-test Reference", async () => {
     const r = repo();
     r.edit("src/dynamic.ts", 'export const kickoff = (): number => runSync("1,2");', "export const kickoff = (): number => 0;");
@@ -1188,6 +1198,20 @@ describe("workspace (Nx + pnpm fixture)", () => {
   let ws: ReturnType<typeof workspace>;
   beforeAll(() => {
     ws = workspace();
+  });
+
+  it("impact --lost keeps a method whose remaining caller goes through its interface", async () => {
+    const w = workspace();
+    const put = (rel: string, text: string) => writeFileSync(join(w.dir, rel), text);
+    put("services/billing/src/store.ts", "export interface Store {\n  save(): void;\n}\n");
+    put("services/billing/src/disk-store.ts", 'import type { Store } from "./store";\n\nexport class DiskStore implements Store {\n  save(): void {}\n}\n');
+    put("services/billing/src/flush.ts", 'import type { Store } from "./store";\n\nexport function flush(s: Store): void {\n  s.save();\n}\n');
+    put("services/billing/src/boot.ts", 'import { DiskStore } from "./disk-store";\n\nexport function boot(): DiskStore {\n  const d = new DiskStore();\n  d.save();\n  return d;\n}\n');
+    git(w.dir, "add", "-A");
+    git(w.dir, "commit", "-q", "-m", "store");
+    w.edit("services/billing/src/boot.ts", "  d.save();\n", "");
+    const data = toon((await w.run("impact", "--lost")).stdout);
+    expect(data["lost_callers"]).toBe(0);
   });
 
   it("home view names the workspace kind and its projects", async () => {
