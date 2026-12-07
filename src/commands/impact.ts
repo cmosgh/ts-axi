@@ -42,8 +42,8 @@ input:
   (none) = working tree vs HEAD (staged + unstaged + untracked); --staged = index vs HEAD
   <git-range> = any git diff range (main...HEAD, abc123, v1..v2); - = unified diff on stdin (needs the after side checked out)
   analysis is of the current checkout - for a range whose head is not the working tree, check that head out first
-flags[10]:
-  --staged, --size (adds size{files,hunks,lines_added,lines_removed,patch_chars,exported_signature_changes,removed_symbols} - hunks are counted at zero context for a git source, as given for -; untracked files count as added),--via (adds References through an interface or base member to refs[n] with a via column), --depth <1-3> (callers_depthN[n]{file,count} for N > 1), --limit <1-${MAX_LIMIT}> (default ${DEFAULT_LIMIT} ref rows across the report), --grep (adds unresolved[n]{file,line,context} - textual matches that are not References; also searches .astro/.vue/.svelte/.mdx/.html), --test-glob <glob> (repeatable), --fields <kind,exported,refs_total,via,files,tests|all> (extra changed[n] columns), --diagnostics (lists the TypeScript errors behind diagnostics), -P <tsconfig>, --json
+flags[11]:
+  --staged, --size (adds size{files,hunks,lines_added,lines_removed,patch_chars,exported_signature_changes,removed_symbols} - hunks are counted at zero context for a git source, as given for -; untracked files count as added),--via (adds References through an interface or base member to refs[n] with a via column), --depth <1-3> (callers_depthN[n]{file,count} for N > 1), --limit <1-${MAX_LIMIT}> (default ${DEFAULT_LIMIT} ref rows across the report), --grep (adds unresolved[n]{file,line,context} - textual matches that are not References; also searches .astro/.vue/.svelte/.mdx/.html), --test-glob <glob> (repeatable), --fields <kind,exported,refs_total,via,files,tests|all> (extra changed[n] columns), --diagnostics (lists the TypeScript errors behind diagnostics), --local (local_only as rows), -P <tsconfig>, --json
 output:
   base, head, changes (count), changed[n]{symbol,change,at,refs_outside} by default; --fields adds columns in place, --fields all gives {symbol,kind,change,exported,at,refs_total,refs_outside,via,files,tests}
   change = signature | removed | type | added | body | modified (before unavailable) - riskiest first
@@ -51,7 +51,7 @@ output:
   refs_* / files / tests count direct References only; via = References outside the change set that reach the Symbol through an interface or base member it implements (or name an override of it) - they MAY call it
   refs[n]{symbol,file,line,context} = References outside the change set; truncated + refs_shown + refs_outside_total when cut
   notes[n]{symbol,note} = a signature change of a member that implements an interface or base member (the contract may break)
-  local_only = Changes with no Reference outside the change set; file_level[n]{file,lines} = changed lines outside any Declaration
+  local_only = Changes with no Reference outside the change set, those declared in Test files counted in local_only_tests; --local lists all as local_only[n]{symbol,change,at,exported,test}; file_level[n]{file,lines} = changed lines outside any Declaration
   blind_spots[n]{symbol,file,line,reason} = uses the checker cannot follow (any; string keys; unresolved export *)
   templates = column added only when a changed Symbol is one templates name (directive, component, binding, controller, filter): its usages in .html/.htm/.ejs/.hbs/.njk/.pug files; - for other rows; such a Change is never local_only
   template_changes[n]{file,symbols} = templates in the diff that use a changed directive, binding, controller or filter - review them with that change
@@ -77,6 +77,7 @@ const SPECS = [
   { name: "--test-glob", repeatable: true },
   { name: "--fields" },
   { name: "--size", boolean: true },
+  { name: "--local", boolean: true },
   { name: "--diagnostics", boolean: true },
   { name: "-P" },
 ];
@@ -562,6 +563,23 @@ function depthLevels(semantic: SemanticProject, rows: Row[], depth: number): Rec
   return levels;
 }
 
+/**
+ * Default: one summary line of the non-test local-only Changes plus a count of those declared in Test files.
+ * `--local`: every one as a row with an `exported` and a `test` column, so a caller can filter.
+ */
+function localOnlyFields(rows: Row[], inTest: (r: Row) => boolean, asRows: boolean): Record<string, unknown> {
+  if (rows.length === 0) return {};
+  if (asRows) {
+    return { local_only: rows.map((r) => ({ symbol: r.symbol, change: r.change.change, at: r.at, exported: r.exported, test: inTest(r) })) };
+  }
+  const main = rows.filter((r) => !inTest(r));
+  const tests = rows.length - main.length;
+  return {
+    ...(main.length > 0 ? { local_only: localOnlyLine(main.map((r) => `${r.symbol} ${r.change.change}`)) } : {}),
+    ...(tests > 0 ? { local_only_tests: tests } : {}),
+  };
+}
+
 function capped<T>(key: string, rows: T[]): Record<string, unknown> {
   return {
     [key]: rows.length === 0 ? 0 : rows.slice(0, SIDE_ROWS),
@@ -925,7 +943,7 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
         : {}),
       ...(truncated ? { truncated: true, refs_shown: refRows.length, refs_outside_total: outsideTotal } : {}),
       ...(notes.length > 0 ? { notes } : {}),
-      ...(localOnly.length > 0 ? { local_only: localOnlyLine(localOnly.map((r) => `${r.symbol} ${r.change.change}`)) } : {}),
+      ...localOnlyFields(localOnly, (r) => isTestFile(r.change.file, opened.settings), bool(parsed, "--local")),
       ...(fileLevel.length > 0 ? { file_level: fileLevel } : {}),
       ...(templateChanges.length > 0 ? capped("template_changes", templateChanges) : {}),
       ...capped("blind_spots", spots),
