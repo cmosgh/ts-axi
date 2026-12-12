@@ -589,6 +589,18 @@ describe("impact", () => {
     expect(changed(data)[0]).toMatchObject({ symbol: "parse", change: "signature" });
   });
 
+  it("a range head checked out elsewhere: a Declaration added on the branch still gets a row", async () => {
+    const r = repo();
+    r.git("checkout", "-q", "-b", "feature");
+    r.edit("src/format/parse.ts", "\n}\n", "\n}\n\nexport function fresh(): number {\n  return 1;\n}\n");
+    r.git("add", "-A");
+    r.git("commit", "-q", "-m", "change");
+    r.git("checkout", "-q", "main");
+    const data = await impact(r, "main...feature");
+    expect(data["warning"]).toMatch(/differ between feature and the working tree/);
+    expect(JSON.stringify(data)).toContain("fresh");
+  });
+
   it("--staged analyses the index only", async () => {
     const r = repo();
     r.edit("src/services/parse.ts", "parse(raw: string)", "parse(raw: string, radix = 10)");
