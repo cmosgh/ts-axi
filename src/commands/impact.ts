@@ -205,6 +205,11 @@ function isSourcePath(path: string): boolean {
   return SOURCE_EXTENSIONS.some((ext) => path.endsWith(ext));
 }
 
+/** The Row's Declaration: working tree first; a range head declaration missing from the checkout falls back to its diff side. */
+function rowDecl(row: Row): Declaration {
+  return row.live ?? row.change.after ?? row.change.before!;
+}
+
 interface Row {
   change: DeclChange;
   symbol: string;
@@ -817,7 +822,7 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
   // Template usages: directives, components, bindings, controllers and filters named in .html and friends.
   let templateFiles: TemplateFile[] | undefined;
   for (const row of rows) {
-    const decl = row.live ?? row.change.before!;
+    const decl = rowDecl(row);
     const fileDecls = [
       ...opened.index.declarations(opened.index.abs(row.change.file)),
       ...declChanges.filter((c) => c.file === row.change.file).flatMap((c) => (c.before ? [c.before] : [])),
@@ -847,15 +852,15 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
     .filter(hasOutside)
     .sort((a, b) =>
       compareChanges(
-        { change: a.change.change, exported: a.exported, refsOutside: a.outside.length, file: a.change.file, line: (a.live ?? a.change.before!).line },
-        { change: b.change.change, exported: b.exported, refsOutside: b.outside.length, file: b.change.file, line: (b.live ?? b.change.before!).line },
+        { change: a.change.change, exported: a.exported, refsOutside: a.outside.length, file: a.change.file, line: rowDecl(a).line },
+        { change: b.change.change, exported: b.exported, refsOutside: b.outside.length, file: b.change.file, line: rowDecl(b).line },
       ),
     );
   const localOnly = rows
     .filter((r) => !hasOutside(r))
     .sort((a, b) => compareChanges(
-      { change: a.change.change, exported: a.exported, refsOutside: 0, file: a.change.file, line: (a.live ?? a.change.before!).line },
-      { change: b.change.change, exported: b.exported, refsOutside: 0, file: b.change.file, line: (b.live ?? b.change.before!).line },
+      { change: a.change.change, exported: a.exported, refsOutside: 0, file: a.change.file, line: rowDecl(a).line },
+      { change: b.change.change, exported: b.exported, refsOutside: 0, file: b.change.file, line: rowDecl(b).line },
     ));
 
   const quotas = allocateBudget(listed.map((r) => shownRefs(r).length), limit);
