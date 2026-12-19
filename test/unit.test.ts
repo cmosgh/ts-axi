@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { spansTemplate } from "../src/commands/common.js";
 import { trivialSignature } from "../src/commands/outline.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1153,5 +1154,13 @@ describe("trivialSignature", () => {
     expect(trivialSignature({ name: "$x", signature: "let $x" })).toBe(true);
     expect(trivialSignature({ name: "Svc", signature: "export class Svc" })).toBe(false);
     expect(trivialSignature({ name: "get", signature: "get(id)" })).toBe(false);
+  });
+});
+
+describe("spansTemplate", () => {
+  it("finds a template literal open across a line break, not one closed on its line", () => {
+    expect(spansTemplate(["const q = `", "  SELECT 1", "`;"])).toBe(true);
+    expect(spansTemplate(["const a = `x ${y}`;", "return a;"])).toBe(false);
+    expect(spansTemplate(["const a = '\\`';"])).toBe(false);
   });
 });

@@ -402,11 +402,30 @@ export function numberedLines(text: string, from: number, to: number, max: numbe
   const width = String(shownLast).length;
   const shown = lines.slice(from - 1, shownLast);
   // Common indent is noise to a reader that has the line numbers; strip it once for the block.
+  // Whitespace inside a multi-line template literal is content: such a body keeps its own.
+  if (spansTemplate(shown)) {
+    const body = shown.map((l, i) => `${String(from + i).padStart(width)}| ${l}`.trimEnd());
+    if (shownLast < last) body.push(`... (truncated, ${total} lines total)`);
+    return body.join("\n");
+  }
   const indent = Math.min(...shown.filter((l) => l.trim() !== "").map((l) => l.length - l.trimStart().length), Infinity);
   const cut = Number.isFinite(indent) ? indent : 0;
   const body = reindent(shown.map((l) => l.slice(cut))).map((l, i) => `${String(from + i).padStart(width)}| ${l}`.trimEnd());
   if (shownLast < last) body.push(`... (truncated, ${total} lines total)`);
   return body.join("\n");
+}
+
+/** True when a backtick template literal stays open across a line break (escaped backticks skipped). */
+export function spansTemplate(lines: readonly string[]): boolean {
+  let open = false;
+  for (const line of lines) {
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === "\\") i++;
+      else if (line[i] === "`") open = !open;
+    }
+    if (open) return true;
+  }
+  return false;
 }
 
 /**
