@@ -1039,7 +1039,10 @@ export function openProject(
   }
   project ??= loadProject(root, location);
   const index = createSyntacticIndex(root, project);
-  return { cwd, root, location, index, ...(project.implicit ? { warning: IMPLICIT_WARNING } : {}) };
+  // -P inside a workspace hides every use in the other projects: say so instead of a silently short list.
+  const narrowed = options.override !== undefined && hasMultiProjectSignal(root) ? `-P searches ${options.override} only - uses in the other workspace projects are missing; drop -P to search them` : undefined;
+  const warning = project.implicit ? IMPLICIT_WARNING : narrowed;
+  return { cwd, root, location, index, ...(warning ? { warning } : {}) };
 }
 
 /** The object of `module.exports = {...}`. */

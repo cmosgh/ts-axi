@@ -1259,6 +1259,12 @@ describe("workspace (Nx + pnpm fixture)", () => {
     expect(data["lost_callers"]).toBe(0);
   });
 
+  it("-P inside the workspace warns that the other projects are not searched; without -P no warning", async () => {
+    const narrowed = toon((await ws.run("refs", "formatMoney", "-P", "libs/shared/tsconfig.json")).stdout);
+    expect(narrowed["warning"]).toBe("-P searches libs/shared/tsconfig.json only - uses in the other workspace projects are missing; drop -P to search them");
+    expect(toon((await ws.run("refs", "formatMoney")).stdout)["warning"]).toBeUndefined();
+  });
+
   it("home view names the workspace kind and its projects", async () => {
     const data = toon((await ws.run()).stdout);
     expect(data).toMatchObject({ workspace: "nx (4 projects)", tsconfig: "nearest per file - workspace scope", source_files: 7 });
