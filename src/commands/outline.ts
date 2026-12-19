@@ -16,7 +16,7 @@ export const OUTLINE_HELP = `usage: ts-axi outline <file | glob>... [flags]
 flags[5]:
   --exported (alias --exports; exported Declarations only), --fields exported (adds an exported column), -P <tsconfig> (file list for globs), --ref <rev> (the file at a git revision), --json
 output:
-  one file = file + decls[n]{line,kind,name,signature} (signature empty when it only repeats kind and name); requires[n] = names bound by a one-line const x = require('m') (CommonJS imports), left out of decls; several = decls[n]{at,kind,name,signature} (at = path:line); --exported keeps only exported Declarations, --fields exported adds the column
+  one file = file + decls[n]{line,kind,name,signature} (signature empty when it only repeats kind and name); requires[n]{line,name} (several files: {at,name}) = bindings of a one-line const x = require('m') (CommonJS imports), left out of decls; several = decls[n]{at,kind,name,signature} (at = path:line); --exported keeps only exported Declarations, --fields exported adds the column
   class members follow their class as Class.member; at most ${MAX_ROWS} rows
   kind state = a ui-router / ngRoute state as states.<name> (routes.<path>); its callbacks follow as states.<name>.resolve.<key> / states.<name>.onEnter
 examples[3]:
@@ -84,13 +84,13 @@ export async function outlineCommand(args: string[], ctx: CommandContext): Promi
   const unique = [...new Set(files)];
 
   const decls: Declaration[] = [];
-  const requires: string[] = [];
+  const requires: Array<Record<string, string | number>> = [];
   for (const file of unique) {
     const lines = (index.text(file) ?? "").split(/\r?\n/);
     for (const d of index.declarations(file)) {
       // CommonJS bindings are imports; TS imports are not listed either, so they fold into one names row.
       if (d.kind === "variable" && d.parentName === undefined && !(exportedOnly && !d.exported) && REQUIRE_LINE.test(lines[d.line - 1] ?? "")) {
-        requires.push(unique.length === 1 ? d.name : `${d.file}:${d.name}`);
+        requires.push(unique.length === 1 ? { line: d.nameLine, name: d.name } : { at: `${d.file}:${d.nameLine}`, name: d.name });
         continue;
       }
       // Interface and enum members stay out of the outline; `def` shows them.

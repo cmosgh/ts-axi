@@ -871,7 +871,7 @@ describe("plain JavaScript packages (no tsconfig)", () => {
 
   it("outline folds one-line require bindings into requires and keeps the rest in decls", async () => {
     const data = toon((await cjs("outline", "lib/proto.js")).stdout);
-    expect(data["requires"]).toEqual(["types"]);
+    expect(data["requires"]).toEqual([{ line: 3, name: "types" }]);
     expect((data["decls"] as Payload[]).map((d) => d["name"])).not.toContain("types");
     expect((data["decls"] as Payload[]).map((d) => d["name"])).toContain("app");
   });
