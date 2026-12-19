@@ -70,6 +70,17 @@ describe("outline", () => {
 });
 
 describe("def", () => {
+  it("takes several targets: one section each, a miss included, one merged help", async () => {
+    const { stdout, exitCode } = await run("def", "User.save", "isAdmin", "NoSuchName");
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain('target: "User.save"\nfile: src/models/user.ts\nline: 13');
+    expect(stdout).toContain('target: "isAdmin"\nfile: src/models/user.ts');
+    expect(stdout).toContain('target: "NoSuchName"\nmatches: 0');
+    expect(stdout.match(/^help\[/gm)).toHaveLength(1);
+    const json = JSON.parse((await run("def", "User.save", "isAdmin", "--json")).stdout) as { defs: Array<{ target: string; line: number }> };
+    expect(json.defs.map((d) => [d.target, d.line])).toEqual([["User.save", 13], ["isAdmin", 23]]);
+  });
+
   it("prints one match with a fenced body carrying file line numbers", async () => {
     const { stdout, exitCode } = await run("def", "User.save");
     expect(exitCode).toBe(0);
