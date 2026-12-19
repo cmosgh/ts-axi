@@ -101,8 +101,8 @@ describe("def", () => {
     expect(fence(stdout)).toBe(
       ["13| save(): boolean {", "14|   this.secret = this.id;", "15|   return this.secret.length > 0;", "16| }"].join("\n"),
     );
-    expect(stdout).toContain("ts-axi callers src/models/user.ts:13");
-    expect(stdout).toContain("ts-axi callers src/models/user.ts:13");
+    expect(stdout).toContain("ts-axi callers User.save` for its call sites");
+    expect(stdout).toContain("ts-axi callers User.save` for its call sites");
   });
 
   it("treats overloads as one Symbol", async () => {

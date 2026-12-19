@@ -161,7 +161,11 @@ export async function defCommand(args: string[], ctx: CommandContext): Promise<s
   }
 
   const groups: SymbolGroup[] = resolveNameTarget(opened, target, f);
-  if (groups.length === 1) return detail(opened, groups[0]!.decls, full, label);
+  if (groups.length === 1) {
+    // Unfiltered and unique: the name the agent typed resolves the same way for refs/callers and is shorter than path:line.
+    const byName = !f.fuzzy && !f.kind && f.in.length === 0 && !f.exported && groups[0]!.decls.every((d) => !d.nameless && !d.injected);
+    return detail(opened, groups[0]!.decls, full, label, {}, byName ? label : undefined);
+  }
   if (groups.length === 0) {
     const miss = missFallback(opened, target, f);
     if (miss.hits.length === 1) {
