@@ -125,7 +125,8 @@ export function toJson(toon: string): string {
   } catch {
     value = { text: toon.trimEnd() };
   }
-  return `${JSON.stringify(value, null, 2)}\n`;
+  // Compact: a parser does not need the indent, and it was a third of the bytes.
+  return `${JSON.stringify(value)}\n`;
 }
 
 /** Join blocks into one stdout payload, skipping empty ones. */
