@@ -1238,7 +1238,7 @@ describe("workspace (Nx + pnpm fixture)", () => {
     };
   }
   const files = (data: Payload, key = "refs") => [...new Set((data[key] as Payload[]).map((r) => r["file"]))].sort();
-  const SCOPE = /^nx workspace - \d+ of 7 files \(seeds 1; importers \d+\)$/;
+  const SCOPE = /^nx workspace - \d+ of 7 files \(seeds 1; importers \d+; complete\)$/;
 
   let ws: ReturnType<typeof workspace>;
   beforeAll(() => {
@@ -1325,7 +1325,7 @@ describe("workspace (Nx + pnpm fixture)", () => {
       expect.objectContaining({ symbol: "formatMoney", change: "body", exported: true, files: 4, tests: 1 }),
     ]);
     expect(files(data)).toEqual(["apps/web/src/main.ts", "services/billing/src/invoice.spec.ts", "services/billing/src/invoice.ts", "services/reports/src/summary.ts"]);
-    expect(data["scope"]).toMatch(/^nx workspace - \d+ of 7 files \(seeds 1; importers \d+\)$/);
+    expect(data["scope"]).toMatch(/^nx workspace - \d+ of 7 files \(seeds 1; importers \d+; complete\)$/);
   });
 
   it("impact of a signature change lists the type-only use as a ref; callers does not", async () => {

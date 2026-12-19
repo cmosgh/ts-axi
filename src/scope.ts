@@ -112,7 +112,8 @@ export function planScope(
   return {
     program: { rootNames, options, currentDirectory: workspace.root },
     info: {
-      line: `${kindLabel(scope.kind)} - ${rootNames.length} of ${workspace.sourceFiles.length} files (seeds ${seedFiles.length}; importers ${closure.importers.length})`,
+      // `complete` tells the reader the other files cannot reach the Symbol, so a grep over them adds nothing.
+      line: `${kindLabel(scope.kind)} - ${rootNames.length} of ${workspace.sourceFiles.length} files (seeds ${seedFiles.length}; importers ${closure.importers.length}${importers?.partial || scope.kind === "implicit" ? "" : "; complete"})`,
       partial: importers?.partial ?? false,
       scanned: importers?.scanned ?? 0,
       total: workspace.sourceFiles.length,
