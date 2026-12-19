@@ -113,8 +113,7 @@ export async function outlineCommand(args: string[], ctx: CommandContext): Promi
   if (decls.length > MAX_ROWS) help.push(`Showing ${MAX_ROWS} of ${decls.length} Declarations; pass fewer files or --exported`);
   const pick = shown.find((d) => d.exported && d.parentName === undefined) ?? shown[0];
   if (pick) {
-    help.push(`Run \`ts-axi def ${pick.file}:${pick.nameLine}\` for its body`);
-    help.push(`Run \`ts-axi refs ${pick.file}:${pick.nameLine}\` for its references`);
+    help.push(`Run \`ts-axi def ${pick.file}:${pick.nameLine}\` for its body (refs for its uses)`);
   }
   return out(
     block({
