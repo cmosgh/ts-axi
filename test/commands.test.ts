@@ -88,7 +88,7 @@ describe("def", () => {
     expect(fence(stdout)).toBe(
       ["13| save(): boolean {", "14|   this.secret = this.id;", "15|   return this.secret.length > 0;", "16| }"].join("\n"),
     );
-    expect(stdout).toContain("ts-axi refs src/models/user.ts:13");
+    expect(stdout).toContain("ts-axi callers src/models/user.ts:13");
     expect(stdout).toContain("ts-axi callers src/models/user.ts:13");
   });
 
@@ -980,7 +980,7 @@ describe("legacy JavaScript outline / def / refs", () => {
     expect(exitCode).toBe(0);
     expect(stdout).toContain("file: client/app.js\nline: 6\nkind: function\nexported: true");
     expect(fence(stdout)).toContain('.controller("CartCtrl"');
-    expect(stdout).toContain("ts-axi refs client/app.js:6");
+    expect(stdout).toContain("ts-axi callers client/app.js:6");
   });
 
   it("refs on a string-registered name explains it is textual and --grep finds the uses", async () => {

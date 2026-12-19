@@ -88,8 +88,12 @@ function detail(ctx: Opened, decls: Declaration[], full: boolean, label: string,
   const to = Math.max(...decls.map((d) => d.endLine));
   const body = numberedLines(ctx.index.text(ctx.index.abs(primary.file)) ?? "", from, to, full ? undefined : BODY_LINES);
   const position = at ?? `${first.file}:${first.nameLine}`;
-  const help = [`Run \`ts-axi refs ${position}\` for its references`];
-  if (isFunctionLike(primary.kind)) help.push(`Run \`ts-axi callers ${position}\` for its call sites`);
+  // One hint: agents rarely follow either; callers for functions, refs otherwise.
+  const help = [
+    isFunctionLike(primary.kind)
+      ? `Run \`ts-axi callers ${position}\` for its call sites (refs for every use)`
+      : `Run \`ts-axi refs ${position}\` for its references`,
+  ];
   if (!full && to - from + 1 > BODY_LINES) help.unshift(`Run \`ts-axi def ${label} --full\` for the whole body`);
   return out(
     block({

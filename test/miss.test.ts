@@ -57,7 +57,7 @@ describe("def miss fallback", () => {
     expect(exitCode).toBe(0);
     expect(head(stdout)).toMatchObject({ file: "edge/fn/core.ts", line: 3, kind: "function", project: "outside (Deno edge/fn/deno.json)" });
     expect(stdout).toContain("4|   return input.slice(0, EDGE_LIMIT);");
-    expect(stdout).toContain("ts-axi refs edge/fn/core.ts:3:17");
+    expect(stdout).toContain("ts-axi callers edge/fn/core.ts:3:17");
   });
 
   it("names the Project tsconfig when no Deno config sits above the file", async () => {
