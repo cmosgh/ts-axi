@@ -77,13 +77,13 @@ describe("outline", () => {
       [3, "interface", "CartItem", true],
       [10, "type", "CartEvent", true],
       [12, "class", "Cart", true],
-      [13, "property", "Cart.items", false],
-      [15, "method", "Cart.empty", true],
-      [19, "method", "Cart.add", true],
-      [28, "method", "Cart.remove", true],
-      [32, "method", "Cart.total", true],
+      [13, "property", ".items", false],
+      [15, "method", ".empty", true],
+      [19, "method", ".add", true],
+      [28, "method", ".remove", true],
+      [32, "method", ".total", true],
     ]);
-    expect(decls.find((d) => d["name"] === "Cart.total")?.["signature"]).toBe("total(): string");
+    expect(decls.find((d) => d["name"] === ".total")?.["signature"]).toBe("total(): string");
   });
 });
 

@@ -16,7 +16,7 @@ export const OUTLINE_HELP = `usage: ts-axi outline <file | glob>... [flags]
 flags[5]:
   --exported (alias --exports; exported Declarations only), --fields exported (adds an exported column), -P <tsconfig> (file list for globs), --ref <rev> (the file at a git revision), --json
 output:
-  one file = file + decls[n]{line,kind,name,signature} (signature empty when it only repeats kind and name); requires[n]{line,name} (several files: {at,name}) = bindings of a one-line const x = require('m') (CommonJS imports), left out of decls; several = decls[n]{at,kind,name,signature} (at = path:line); --exported keeps only exported Declarations, --fields exported adds the column
+  one file = file + decls[n]{line,kind,name,signature} (signature empty when it only repeats kind and name; name .m = member m of the nearest row above whose name does not start with a dot); requires[n]{line,name} (several files: {at,name}) = bindings of a one-line const x = require('m') (CommonJS imports), left out of decls; several = decls[n]{at,kind,name,signature} (at = path:line); --exported keeps only exported Declarations, --fields exported adds the column
   class members follow their class as Class.member; at most ${MAX_ROWS} rows
   kind state = a ui-router / ngRoute state as states.<name> (routes.<path>); its callbacks follow as states.<name>.resolve.<key> / states.<name>.onEnter
 examples[3]:
@@ -101,13 +101,21 @@ export async function outlineCommand(args: string[], ctx: CommandContext): Promi
   }
   const shown = decls.slice(0, MAX_ROWS);
   const single = unique.length === 1;
-  const rows = shown.map((d) => ({
+  // `.m` = member m of the nearest row above printed in full; anything else (deeper nesting, another file) prints in full.
+  let lastFull: string | undefined;
+  let lastFile: string | undefined;
+  const rows = shown.map((d) => {
+    const short = d.parentName !== undefined && d.file === lastFile && d.parentName === lastFull && d.qualifiedName === `${d.parentName}.${d.name}`;
+    if (!short) lastFull = d.qualifiedName;
+    lastFile = d.file;
+    return {
     ...(single ? { line: d.nameLine } : { at: `${d.file}:${d.nameLine}` }),
     kind: d.kind,
-    name: d.qualifiedName,
+    name: short ? `.${d.name}` : d.qualifiedName,
     ...(showExported ? { exported: d.exported } : {}),
     signature: trivialSignature(d) ? "" : d.signature,
-  }));
+    };
+  });
 
   const help: string[] = [];
   if (decls.length > MAX_ROWS) help.push(`Showing ${MAX_ROWS} of ${decls.length} Declarations; pass fewer files or --exported`);

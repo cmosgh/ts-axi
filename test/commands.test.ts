@@ -16,9 +16,18 @@ beforeAll(() => {
   run = runner(fixtureCopy());
 });
 
-/** Plain TOON output (no fences) must decode. */
+/** Plain TOON output (no fences) must decode; outline `.m` names expand to the nearest full name above. */
 function toon(stdout: string): Payload {
-  return ungroup(decode(stdout, { strict: true }) as Payload);
+  const data = ungroup(decode(stdout, { strict: true }) as Payload);
+  if (Array.isArray(data["decls"])) {
+    let owner = "";
+    for (const row of data["decls"] as Payload[]) {
+      const name = row["name"] as string;
+      if (name.startsWith(".")) row["name"] = owner + name;
+      else owner = name;
+    }
+  }
+  return data;
 }
 
 /** The fenced block between the two `---` lines. */
