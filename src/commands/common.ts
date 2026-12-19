@@ -410,7 +410,10 @@ export function numberedLines(text: string, from: number, to: number, max: numbe
   }
   const indent = Math.min(...shown.filter((l) => l.trim() !== "").map((l) => l.length - l.trimStart().length), Infinity);
   const cut = Number.isFinite(indent) ? indent : 0;
-  const body = reindent(shown.map((l) => l.slice(cut))).map((l, i) => `${String(from + i).padStart(width)}| ${l}`.trimEnd());
+  // A blank line is left out: the gap in the line numbers says it is there.
+  const body = reindent(shown.map((l) => l.slice(cut)))
+    .map((l, i) => (l.trim() === "" ? "" : `${String(from + i).padStart(width)}| ${l}`.trimEnd()))
+    .filter((l) => l !== "");
   if (shownLast < last) body.push(`... (truncated, ${total} lines total)`);
   return body.join("\n");
 }

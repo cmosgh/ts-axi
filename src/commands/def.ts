@@ -33,7 +33,7 @@ export const DEF_HELP = `usage: ts-axi def <name | Class.member | path:line[:col
 flags[8]:
   --kind <function|class|method|property|variable|interface|type|enum|enum-member|namespace|state>, --in <dir|glob> (repeatable; restrict to files), --exported, --fuzzy (substring, case-insensitive), --full (whole body; default first ${BODY_LINES} lines), -P <tsconfig>, --ref <rev> (read the code at a git revision; working tree ignored), --json
 output:
-  1 match = file, line, kind, exported + body fenced with file line numbers (common indent stripped)
+  1 match = file, line, kind, exported + body fenced with file line numbers (common indent stripped; a gap in the numbers = blank lines)
   several = matches[n]{at,kind,signature} (at = path:line) (at most ${MATCH_ROWS}; matches_total + truncated past that) + the narrowing forms (--in, --kind, Class.member, --exported) with how many each keeps
   not indexed = a function-local Declaration (local_to: Comp) or one in a file the tsconfig leaves out (project: outside (not in tsconfig.json | own tsconfig x | Deno x/deno.json)) shows the same way; several = matches[n]{at,kind,name,where} (at = path:line:col)
   several targets (ts-axi def A B.m file.ts:12, at most ${MAX_TARGETS}; flags apply to all) = defs[n]{n,target,file,line,kind,exported} + body_<n> fences (--json: body inside each row) + unresolved[n]{target,result} for misses and ambiguous names; one merged help
