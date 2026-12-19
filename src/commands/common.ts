@@ -404,9 +404,26 @@ export function numberedLines(text: string, from: number, to: number, max: numbe
   // Common indent is noise to a reader that has the line numbers; strip it once for the block.
   const indent = Math.min(...shown.filter((l) => l.trim() !== "").map((l) => l.length - l.trimStart().length), Infinity);
   const cut = Number.isFinite(indent) ? indent : 0;
-  const body = shown.map((l, i) => `${String(from + i).padStart(width)}| ${l.slice(cut)}`.trimEnd());
+  const body = reindent(shown.map((l) => l.slice(cut))).map((l, i) => `${String(from + i).padStart(width)}| ${l}`.trimEnd());
   if (shownLast < last) body.push(`... (truncated, ${total} lines total)`);
   return body.join("\n");
+}
+
+/**
+ * Indent levels as 2 spaces when every indent is a whole number of one unit (4 spaces, a tab):
+ * the nesting stays readable at half the whitespace. Mixed or odd indents are left as they are.
+ */
+export function reindent(lines: readonly string[]): string[] {
+  const indents = lines.filter((l) => l.trim() !== "").map((l) => /^[\t ]*/.exec(l)![0]);
+  if (indents.some((i) => i.includes("\t") && i.includes(" "))) return [...lines];
+  const tabs = indents.some((i) => i.includes("\t"));
+  const widths = indents.map((i) => i.length).filter((w) => w > 0);
+  const unit = tabs ? 1 : widths.length > 0 ? Math.min(...widths) : 0;
+  if (unit === 0 || (!tabs && unit <= 2) || widths.some((w) => w % unit !== 0)) return [...lines];
+  return lines.map((l) => {
+    const lead = /^[\t ]*/.exec(l)![0];
+    return l.trim() === "" ? "" : "  ".repeat(lead.length / unit) + l.slice(lead.length);
+  });
 }
 
 /** One source line as a context cell: trimmed, at most 100 chars, windowed around `col`. */
