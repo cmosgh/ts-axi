@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { decode } from "@toon-format/toon";
 import { beforeAll, describe, expect, it } from "vitest";
 import { main } from "../src/cli.js";
+import { ungroup } from "./rows.js";
 import { committed, COMMONJS_FIXTURE, ESM_FIXTURE, FIXTURE, fixtureCopy, LEGACY_FIXTURE, MOCKS_FIXTURE, runner, WORKSPACE_FIXTURE, type RunResult } from "./helpers.js";
 
 type Payload = Record<string, unknown>;
@@ -15,9 +16,18 @@ beforeAll(() => {
   run = runner(fixtureCopy());
 });
 
-/** Plain TOON output (no fences) must decode. */
+/** Plain TOON output (no fences) must decode; outline `.m` names expand to the nearest full name above. */
 function toon(stdout: string): Payload {
-  return decode(stdout, { strict: true }) as Payload;
+  const data = ungroup(decode(stdout, { strict: true }) as Payload);
+  if (Array.isArray(data["decls"])) {
+    let owner = "";
+    for (const row of data["decls"] as Payload[]) {
+      const name = row["name"] as string;
+      if (name.startsWith(".")) row["name"] = owner + name;
+      else owner = name;
+    }
+  }
+  return data;
 }
 
 /** The fenced block between the two `---` lines. */
@@ -69,15 +79,30 @@ describe("outline", () => {
 });
 
 describe("def", () => {
+  it("takes several targets: a defs table, body_<n> fences, misses under unresolved - valid TOON outside the fences", async () => {
+    const { stdout, exitCode } = await run("def", "User.save", "isAdmin", "NoSuchName");
+    expect(exitCode).toBe(0);
+    const data = toon(stdout.replace(/\n---\n[^]*?\n---(?=\n|$)/g, ' "fenced"'));
+    expect(data["defs"]).toEqual([
+      { n: 1, target: "User.save", file: "src/models/user.ts", line: 13, kind: "method", exported: true },
+      { n: 2, target: "isAdmin", file: "src/models/user.ts", line: 23, kind: "function", exported: true },
+    ]);
+    expect(data["unresolved"]).toEqual([{ target: "NoSuchName", result: "no match" }]);
+    expect(stdout).toContain("body_1:\n---\n13| save(): boolean {");
+    expect(stdout.match(/^help\[/gm)).toHaveLength(1);
+    const json = JSON.parse((await run("def", "User.save", "isAdmin", "--json")).stdout) as { defs: Array<{ target: string; body: string }> };
+    expect(json.defs.map((d) => [d.target, d.body.split("\n")[0]])).toEqual([["User.save", "13| save(): boolean {"], ["isAdmin", "23| export function isAdmin(user: User): boolean {"]]);
+  });
+
   it("prints one match with a fenced body carrying file line numbers", async () => {
     const { stdout, exitCode } = await run("def", "User.save");
     expect(exitCode).toBe(0);
     expect(stdout).toContain("file: src/models/user.ts\nline: 13\nkind: method\nexported: true");
     expect(fence(stdout)).toBe(
-      ["  13 |   save(): boolean {", "  14 |     this.secret = this.id;", "  15 |     return this.secret.length > 0;", "  16 |   }"].join("\n"),
+      ["13| save(): boolean {", "14|   this.secret = this.id;", "15|   return this.secret.length > 0;", "16| }"].join("\n"),
     );
-    expect(stdout).toContain("ts-axi refs src/models/user.ts:13");
-    expect(stdout).toContain("ts-axi callers src/models/user.ts:13");
+    expect(stdout).toContain("ts-axi callers User.save` for its call sites");
+    expect(stdout).toContain("ts-axi callers User.save` for its call sites");
   });
 
   it("treats overloads as one Symbol", async () => {
@@ -125,12 +150,13 @@ describe("def", () => {
 
   it("resolves a position on a Declaration line without a type check", async () => {
     const { stdout } = await run("def", "src/models/user.ts:23");
-    expect(stdout).toContain("signature: \"export function isAdmin(user: User): boolean\"");
+    expect(fence(stdout)).toContain("export function isAdmin(user: User): boolean");
     expect(stdout).not.toContain("elapsed_ms");
   });
 
   it("a constructor line names the constructor, not its parameter properties", async () => {
-    expect((await run("def", "src/models/user.ts:10")).stdout).toContain("line: 10\nkind: method\nexported: true\nsignature: \"constructor(");
+    expect((await run("def", "src/models/user.ts:10")).stdout).toContain("line: 10\nkind: method\nexported: true");
+    expect(fence((await run("def", "src/models/user.ts:10")).stdout)).toMatch(/^10\| constructor\(/);
   });
 
   it("follows a reference position to its Declaration", async () => {
@@ -852,6 +878,13 @@ describe("plain JavaScript packages (no tsconfig)", () => {
     expect((data["refs"] as Payload[]).map((r) => `${r["file"]}:${r["line"]}`)).toEqual(["examples/basic.js:5", "test/app.js:9", "test/app.js:14"]);
   });
 
+  it("outline folds one-line require bindings into requires and keeps the rest in decls", async () => {
+    const data = toon((await cjs("outline", "lib/proto.js")).stdout);
+    expect(data["requires"]).toEqual([{ line: 3, name: "types" }]);
+    expect((data["decls"] as Payload[]).map((d) => d["name"])).not.toContain("types");
+    expect((data["decls"] as Payload[]).map((d) => d["name"])).toContain("app");
+  });
+
   it("refs on an ESM default export reach importers of ./index.js despite index.d.ts", async () => {
     const data = toon((await esm("refs", "limitQueue")).stdout);
     expect(data).toMatchObject({ declared_at: "index.js:1", refs_total: 3, textual: "3 matches in 1 files", files: 1, tests: 1 });
@@ -961,7 +994,7 @@ describe("legacy JavaScript outline / def / refs", () => {
     expect(exitCode).toBe(0);
     expect(stdout).toContain("file: client/app.js\nline: 6\nkind: function\nexported: true");
     expect(fence(stdout)).toContain('.controller("CartCtrl"');
-    expect(stdout).toContain("ts-axi refs client/app.js:6");
+    expect(stdout).toContain("ts-axi callers client/app.js:6");
   });
 
   it("refs on a string-registered name explains it is textual and --grep finds the uses", async () => {
@@ -1064,7 +1097,7 @@ describe("legacy JavaScript outline / def / refs", () => {
   it("def finds a self member by Owner.member and by name, with the nested function's body", async () => {
     for (const target of ["itemStore.loadItem", "loadItem"]) {
       const { stdout } = await legacy("def", target);
-      expect(stdout, target).toContain("file: client/item-store.js\nline: 19\nkind: method\nexported: true\nsignature: function loadItem(id)");
+      expect(stdout, target).toContain("file: client/item-store.js\nline: 19\nkind: method\nexported: true");
       expect(fence(stdout), target).toContain('return http.get("items/" + id);');
     }
     expect((await legacy("def", "purgeItem")).stdout).toContain("line: 27\nkind: method");
@@ -1205,7 +1238,7 @@ describe("workspace (Nx + pnpm fixture)", () => {
     };
   }
   const files = (data: Payload, key = "refs") => [...new Set((data[key] as Payload[]).map((r) => r["file"]))].sort();
-  const SCOPE = /^nx workspace - \d+ of 7 files \(seeds 1; importers \d+\)$/;
+  const SCOPE = /^nx workspace - \d+ of 7 files \(seeds 1; importers \d+; complete\)$/;
 
   let ws: ReturnType<typeof workspace>;
   beforeAll(() => {
@@ -1224,6 +1257,12 @@ describe("workspace (Nx + pnpm fixture)", () => {
     w.edit("services/billing/src/boot.ts", "  d.save();\n", "");
     const data = toon((await w.run("impact", "--lost")).stdout);
     expect(data["lost_callers"]).toBe(0);
+  });
+
+  it("-P inside the workspace warns that the other projects are not searched; without -P no warning", async () => {
+    const narrowed = toon((await ws.run("refs", "formatMoney", "-P", "libs/shared/tsconfig.json")).stdout);
+    expect(narrowed["warning"]).toBe("-P searches libs/shared/tsconfig.json only - uses in the other workspace projects are missing; drop -P to search them");
+    expect(toon((await ws.run("refs", "formatMoney")).stdout)["warning"]).toBeUndefined();
   });
 
   it("home view names the workspace kind and its projects", async () => {
@@ -1286,7 +1325,7 @@ describe("workspace (Nx + pnpm fixture)", () => {
       expect.objectContaining({ symbol: "formatMoney", change: "body", exported: true, files: 4, tests: 1 }),
     ]);
     expect(files(data)).toEqual(["apps/web/src/main.ts", "services/billing/src/invoice.spec.ts", "services/billing/src/invoice.ts", "services/reports/src/summary.ts"]);
-    expect(data["scope"]).toMatch(/^nx workspace - \d+ of 7 files \(seeds 1; importers \d+\)$/);
+    expect(data["scope"]).toMatch(/^nx workspace - \d+ of 7 files \(seeds 1; importers \d+; complete\)$/);
   });
 
   it("impact of a signature change lists the type-only use as a ref; callers does not", async () => {
@@ -1634,7 +1673,8 @@ export class Use {
 
   it("keeps calls, .call/as/! forms and decorators; a passed callback and a property read are not_calls", async () => {
     const data = toon((await run("callers", "Svc.run")).stdout);
-    expect((data["refs"] as Payload[]).map((r) => r["line"])).toEqual([12, 15, 15, 15]);
+    // Three calls on line 15; two print the same context, and identical rows print once. refs_total counts all four.
+    expect((data["refs"] as Payload[]).map((r) => r["line"])).toEqual([12, 15, 15]);
     expect(data).toMatchObject({ refs_total: 4, not_calls: 2 });
     const deco = toon((await run("callers", "deco")).stdout);
     expect(deco).toMatchObject({ refs_total: 1 });

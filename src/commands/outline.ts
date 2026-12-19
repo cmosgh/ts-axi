@@ -16,7 +16,7 @@ export const OUTLINE_HELP = `usage: ts-axi outline <file | glob>... [flags]
 flags[5]:
   --exported (alias --exports; exported Declarations only), --fields exported (adds an exported column), -P <tsconfig> (file list for globs), --ref <rev> (the file at a git revision), --json
 output:
-  one file = file + decls[n]{line,kind,name,signature}; several = decls[n]{at,kind,name,signature} (at = path:line); --exported keeps only exported Declarations, --fields exported adds the column
+  one file = file + decls[n]{line,kind,name,signature} (signature empty when it only repeats kind and name; name .m = member m of the nearest row above whose name does not start with a dot); requires[n]{line,name} (several files: {at,name}) = bindings of a one-line const x = require('m') (CommonJS imports), left out of decls; several = decls[n]{at,kind,name,signature} (at = path:line); --exported keeps only exported Declarations, --fields exported adds the column
   class members follow their class as Class.member; at most ${MAX_ROWS} rows
   kind state = a ui-router / ngRoute state as states.<name> (routes.<path>); its callbacks follow as states.<name>.resolve.<key> / states.<name>.onEnter
 examples[3]:
@@ -84,8 +84,15 @@ export async function outlineCommand(args: string[], ctx: CommandContext): Promi
   const unique = [...new Set(files)];
 
   const decls: Declaration[] = [];
+  const requires: Array<Record<string, string | number>> = [];
   for (const file of unique) {
+    const lines = (index.text(file) ?? "").split(/\r?\n/);
     for (const d of index.declarations(file)) {
+      // CommonJS bindings are imports; TS imports are not listed either, so they fold into one names row.
+      if (d.kind === "variable" && d.parentName === undefined && !(exportedOnly && !d.exported) && REQUIRE_LINE.test(lines[d.line - 1] ?? "")) {
+        requires.push(unique.length === 1 ? { line: d.nameLine, name: d.name } : { at: `${d.file}:${d.nameLine}`, name: d.name });
+        continue;
+      }
       // Interface and enum members stay out of the outline; `def` shows them.
       if (d.parentName !== undefined && (d.kind === "enum-member" || isInterfaceMember(index.declarations(file), d))) continue;
       if (exportedOnly && !d.exported) continue;
@@ -94,30 +101,46 @@ export async function outlineCommand(args: string[], ctx: CommandContext): Promi
   }
   const shown = decls.slice(0, MAX_ROWS);
   const single = unique.length === 1;
-  const rows = shown.map((d) => ({
+  // `.m` = member m of the nearest row above printed in full; anything else (deeper nesting, another file) prints in full.
+  let lastFull: string | undefined;
+  let lastFile: string | undefined;
+  const rows = shown.map((d) => {
+    const short = d.parentName !== undefined && d.file === lastFile && d.parentName === lastFull && d.qualifiedName === `${d.parentName}.${d.name}`;
+    if (!short) lastFull = d.qualifiedName;
+    lastFile = d.file;
+    return {
     ...(single ? { line: d.nameLine } : { at: `${d.file}:${d.nameLine}` }),
     kind: d.kind,
-    name: d.qualifiedName,
+    name: short ? `.${d.name}` : d.qualifiedName,
     ...(showExported ? { exported: d.exported } : {}),
-    signature: d.signature,
-  }));
+    signature: trivialSignature(d) ? "" : d.signature,
+    };
+  });
 
   const help: string[] = [];
   if (decls.length > MAX_ROWS) help.push(`Showing ${MAX_ROWS} of ${decls.length} Declarations; pass fewer files or --exported`);
   const pick = shown.find((d) => d.exported && d.parentName === undefined) ?? shown[0];
   if (pick) {
-    help.push(`Run \`ts-axi def ${pick.file}:${pick.nameLine}\` for its body`);
-    help.push(`Run \`ts-axi refs ${pick.file}:${pick.nameLine}\` for its references`);
+    help.push(`Run \`ts-axi def ${pick.file}:${pick.nameLine}\` for its body (refs for its uses)`);
   }
   return out(
     block({
       ...(single ? { file: index.rel(unique[0]!) } : { files: unique.length }),
+      ...(requires.length > 0 ? { requires } : {}),
       decls: rows.length === 0 ? 0 : rows,
       ...(decls.length > MAX_ROWS ? { truncated: true, decls_total: decls.length } : {}),
       ...(outsideCount > 0 ? { note: `${outsideCount} files outside the Project` } : {}),
     }),
     helpBlock(help),
   );
+}
+
+const REQUIRE_LINE = /^\s*(?:const|let|var)\s+[^=]+=\s*require\(\s*['"`][^'"`]+['"`]\s*\)[\w.]*\s*;?\s*$/;
+
+/** A signature that only repeats kind and name (`const x`, `class A`, a bare property) says nothing the row does not. */
+export function trivialSignature(d: Pick<Declaration, "name" | "signature">): boolean {
+  const sig = d.signature.trim();
+  return sig === d.name || new RegExp(`^(?:declare )?(?:const|let|var|class|abstract class|function|enum|const enum|namespace|module) ${d.name.replace(/[$.*+?^(){}|[\]\\]/g, "\\$&")}$`).test(sig);
 }
 
 function isInterfaceMember(fileDecls: Declaration[], d: Declaration): boolean {

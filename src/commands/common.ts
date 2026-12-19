@@ -399,11 +399,53 @@ export function numberedLines(text: string, from: number, to: number, max: numbe
   const last = Math.min(to, lines.length);
   const total = last - from + 1;
   const shownLast = max !== undefined && total > max ? from + max - 1 : last;
-  const width = Math.max(4, String(shownLast).length + 2);
-  const body = [];
-  for (let n = from; n <= shownLast; n++) body.push(`${String(n).padStart(width)} | ${lines[n - 1] ?? ""}`.trimEnd());
+  const width = String(shownLast).length;
+  const shown = lines.slice(from - 1, shownLast);
+  // Common indent is noise to a reader that has the line numbers; strip it once for the block.
+  // Whitespace inside a multi-line template literal is content: such a body keeps its own.
+  if (spansTemplate(shown)) {
+    const body = shown.map((l, i) => `${String(from + i).padStart(width)}| ${l}`.trimEnd());
+    if (shownLast < last) body.push(`... (truncated, ${total} lines total)`);
+    return body.join("\n");
+  }
+  const indent = Math.min(...shown.filter((l) => l.trim() !== "").map((l) => l.length - l.trimStart().length), Infinity);
+  const cut = Number.isFinite(indent) ? indent : 0;
+  // A blank line is left out: the gap in the line numbers says it is there.
+  const body = reindent(shown.map((l) => l.slice(cut)))
+    .map((l, i) => (l.trim() === "" ? "" : `${String(from + i).padStart(width)}| ${l}`.trimEnd()))
+    .filter((l) => l !== "");
   if (shownLast < last) body.push(`... (truncated, ${total} lines total)`);
   return body.join("\n");
+}
+
+/** True when a backtick template literal stays open across a line break (escaped backticks skipped). */
+export function spansTemplate(lines: readonly string[]): boolean {
+  let open = false;
+  for (const line of lines) {
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === "\\") i++;
+      else if (line[i] === "`") open = !open;
+    }
+    if (open) return true;
+  }
+  return false;
+}
+
+/**
+ * Indent levels as 2 spaces when every indent is a whole number of one unit (4 spaces, a tab):
+ * the nesting stays readable at half the whitespace. Mixed or odd indents are left as they are.
+ */
+export function reindent(lines: readonly string[]): string[] {
+  const indents = lines.filter((l) => l.trim() !== "").map((l) => /^[\t ]*/.exec(l)![0]);
+  if (indents.some((i) => i.includes("\t") && i.includes(" "))) return [...lines];
+  const tabs = indents.some((i) => i.includes("\t"));
+  const widths = indents.map((i) => i.length).filter((w) => w > 0);
+  const unit = tabs ? 1 : widths.length > 0 ? Math.min(...widths) : 0;
+  if (unit === 0 || (!tabs && unit <= 2) || widths.some((w) => w % unit !== 0)) return [...lines];
+  return lines.map((l) => {
+    const lead = /^[\t ]*/.exec(l)![0];
+    return l.trim() === "" ? "" : "  ".repeat(lead.length / unit) + l.slice(lead.length);
+  });
 }
 
 /** One source line as a context cell: trimmed, at most 100 chars, windowed around `col`. */

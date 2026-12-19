@@ -77,13 +77,13 @@ describe("outline", () => {
       [3, "interface", "CartItem", true],
       [10, "type", "CartEvent", true],
       [12, "class", "Cart", true],
-      [13, "property", "Cart.items", false],
-      [15, "method", "Cart.empty", true],
-      [19, "method", "Cart.add", true],
-      [28, "method", "Cart.remove", true],
-      [32, "method", "Cart.total", true],
+      [13, "property", ".items", false],
+      [15, "method", ".empty", true],
+      [19, "method", ".add", true],
+      [28, "method", ".remove", true],
+      [32, "method", ".total", true],
     ]);
-    expect(decls.find((d) => d["name"] === "Cart.total")?.["signature"]).toBe("total(): string");
+    expect(decls.find((d) => d["name"] === ".total")?.["signature"]).toBe("total(): string");
   });
 });
 
@@ -106,7 +106,7 @@ describe("def", () => {
   it("resolves a path:line position to one Declaration with its body", async () => {
     const { stdout } = await sample.run("def", "src/lib/query.ts:1");
     expect(decodeToon(stdout)).toMatchObject({ file: "src/lib/query.ts", line: 1, kind: "function", exported: true });
-    expect(stdout).toContain("   1 | export function parse(q: string): Record<string, string> {");
+    expect(stdout).toContain("1| export function parse(q: string): Record<string, string> {");
     expect(stdout).not.toContain("parse.ts");
   });
 
@@ -117,12 +117,11 @@ describe("def", () => {
       line: 32,
       kind: "method",
       exported: true,
-      signature: "total(): string",
     });
     const fenced = stdout.split("\n---\n")[1]!;
-    expect(fenced.split("\n")[0]).toBe("  32 |   total(): string {");
-    expect(fenced).toContain("  34 |     return formatPrice(cents);");
-    expect(fenced).toContain("  35 |   }");
+    expect(fenced.split("\n")[0]).toBe("32| total(): string {");
+    expect(fenced).toContain("34|   return formatPrice(cents);");
+    expect(fenced).toContain("35| }");
   });
 
   it("reports the unexported helper pad2 as not exported", async () => {
@@ -310,11 +309,10 @@ describe("components and hooks", () => {
       line: 13,
       kind: "function",
       exported: true,
-      signature: "export function useLocalStorage<T>(key: string, initial: T): [T, (v: T) => void]",
     });
     const fenced = stdout.split("\n---\n")[1]!;
-    expect(fenced.split("\n")[0]).toBe("  13 | export function useLocalStorage<T>(key: string, initial: T): [T, (v: T) => void] {");
-    expect(fenced).toContain("  14 |   const [value, setValue] = useState<T>(() => readStored(key, initial));");
+    expect(fenced.split("\n")[0]).toBe("13| export function useLocalStorage<T>(key: string, initial: T): [T, (v: T) => void] {");
+    expect(fenced).toContain("14|   const [value, setValue] = useState<T>(() => readStored(key, initial));");
   });
 
   it("def readStored is an unexported helper", async () => {

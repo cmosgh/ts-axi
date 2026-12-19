@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { signalsFirst } from "../src/render.js";
+import { spansTemplate } from "../src/commands/common.js";
+import { trivialSignature } from "../src/commands/outline.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,6 +43,8 @@ import { isPlainLocal } from "../src/commands/impact.js";
 import { collectDeclarations, registrationOf } from "../src/symbols.js";
 import { matchRows, MATCH_ROWS, narrowHints } from "../src/commands/common.js";
 import { groupSymbols } from "../src/symbols.js";
+import { groupRows, rowsField, uniqueRows } from "../src/render.js";
+import { ungroup } from "./rows.js";
 import { kebab, templateTarget, usagesIn } from "../src/templates.js";
 
 let dir: string;
@@ -52,6 +57,40 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 function settingsFile(data: unknown): void {
   writeFileSync(join(dir, ".ts-axi.json"), JSON.stringify(data));
 }
+
+describe("rowsField", () => {
+  const row = (file: string, line: number) => ({ file, line, context: `use(${line})` });
+
+  it("groups by file when files repeat, so each path is written once", () => {
+    const rows = [row("packages/core/a/very/long/path.ts", 1), row("packages/core/a/very/long/path.ts", 2), row("packages/core/a/very/long/path.ts", 3)];
+    const field = rowsField("refs", rows, [["file"]]);
+    expect(Object.keys(field)).toEqual(["refs_by_file"]);
+    expect(ungroup(field)).toEqual({ refs: rows });
+  });
+
+  it("stays flat when every file has one row (grouping would cost a header per file)", () => {
+    const rows = [row("src/a.ts", 1), row("src/b.ts", 2), row("src/c.ts", 3)];
+    expect(rowsField("refs", rows, [["file"]])).toEqual({ refs: rows });
+  });
+
+  it("nests by symbol then file when that is shortest, and round-trips", () => {
+    const rows = ["src/one/long/file.ts", "src/two/long/file.ts"].flatMap((file) => [1, 2, 3].map((line) => ({ symbol: "Service.method", ...row(file, line) })));
+    const field = rowsField("refs", rows, [["file"], ["symbol", "file"]]);
+    expect(Object.keys(field)).toEqual(["refs_by_symbol_file"]);
+    expect(ungroup(field)).toEqual({ refs: rows });
+  });
+
+  it("keeps first-seen group order and row order", () => {
+    expect(groupRows([row("b.ts", 9), row("a.ts", 1), row("b.ts", 3)], ["file"])).toEqual({
+      "b.ts": [{ line: 9, context: "use(9)" }, { line: 3, context: "use(3)" }],
+      "a.ts": [{ line: 1, context: "use(1)" }],
+    });
+  });
+
+  it("uniqueRows drops exact repeats only", () => {
+    expect(uniqueRows([row("a.ts", 1), row("a.ts", 1), { ...row("a.ts", 1), context: "other" }])).toHaveLength(2);
+  });
+});
 
 describe("loadSettings", () => {
   it("uses the defaults when no file exists", () => {
@@ -1105,5 +1144,32 @@ describe("textual scope (isPlainLocal)", () => {
   it("a script's top-level binding is a global; members are never local", () => {
     expect(local("a.js", "function shared() {}", "shared")).toBe(false);
     expect(local("a.js", "function make() { return { item: () => 1 }; }", "item")).toBe(false);
+  });
+});
+
+describe("trivialSignature", () => {
+  it("blanks a signature that only repeats kind and name, keeps one that says more", () => {
+    expect(trivialSignature({ name: "moment", signature: "const moment" })).toBe(true);
+    expect(trivialSignature({ name: "Svc", signature: "class Svc" })).toBe(true);
+    expect(trivialSignature({ name: "count", signature: "count" })).toBe(true);
+    expect(trivialSignature({ name: "$x", signature: "let $x" })).toBe(true);
+    expect(trivialSignature({ name: "Svc", signature: "export class Svc" })).toBe(false);
+    expect(trivialSignature({ name: "get", signature: "get(id)" })).toBe(false);
+  });
+});
+
+describe("spansTemplate", () => {
+  it("finds a template literal open across a line break, not one closed on its line", () => {
+    expect(spansTemplate(["const q = `", "  SELECT 1", "`;"])).toBe(true);
+    expect(spansTemplate(["const a = `x ${y}`;", "return a;"])).toBe(false);
+    expect(spansTemplate(["const a = '\\`';"])).toBe(false);
+  });
+});
+
+describe("signalsFirst", () => {
+  it("moves truncated / scope keys ahead of the first list, keeps the rest in order", () => {
+    const v = signalsFirst({ symbol: "x", refs_total: 3, refs: [{ a: 1 }], truncated: true, test_refs: [], scope: "s" });
+    expect(Object.keys(v)).toEqual(["symbol", "refs_total", "truncated", "scope", "refs", "test_refs"]);
+    expect(Object.keys(signalsFirst({ a: 1, truncated: true }))).toEqual(["a", "truncated"]);
   });
 });

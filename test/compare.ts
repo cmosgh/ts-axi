@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { decode } from "@toon-format/toon";
+import { ungroup } from "./rows.js";
 import { estimateTokens } from "./tokens.js";
 
 const execFileAsync = promisify(execFile);
@@ -141,7 +142,7 @@ function axiLocations(outputs: string[]): { listed: Set<string>; counted: number
     const head = (fence === -1 ? stdout : stdout.slice(0, fence)).replace(/^warning: .*\n/gm, "");
     let data: Record<string, unknown>;
     try {
-      data = decode(head, { strict: false }) as Record<string, unknown>;
+      data = ungroup(decode(head, { strict: false }) as Record<string, unknown>);
     } catch {
       continue;
     }

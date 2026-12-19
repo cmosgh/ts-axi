@@ -14,7 +14,7 @@ import {
   type SemanticProject,
   type SyntacticIndex,
 } from "./project.js";
-import { IMPORTER_MAX_FILES, IMPORTER_MAX_MS } from "./importers.js";
+import { IMPORTER_MAX_FILES } from "./importers.js";
 import { kindLabel, readJsonc, type Workspace } from "./workspace.js";
 
 export interface ScopeInfo {
@@ -40,7 +40,7 @@ export function importerIndexFor(index: SyntacticIndex, workspace: Workspace, ex
   if (!built) {
     const resolveSpec = createResolver(workspace, new Set([...workspace.sourceFiles, ...extra]));
     sourceFs().prefetch(workspace.sourceFiles);
-    built = buildImporterIndex(workspace.sourceFiles, (f) => index.text(f), resolveSpec, { maxFiles: IMPORTER_MAX_FILES, maxMs: IMPORTER_MAX_MS });
+    built = buildImporterIndex(workspace.sourceFiles, (f) => index.text(f), resolveSpec, { maxFiles: IMPORTER_MAX_FILES });
     byKey.set(key, built);
   }
   return built;
@@ -112,7 +112,8 @@ export function planScope(
   return {
     program: { rootNames, options, currentDirectory: workspace.root },
     info: {
-      line: `${kindLabel(scope.kind)} - ${rootNames.length} of ${workspace.sourceFiles.length} files (seeds ${seedFiles.length}; importers ${closure.importers.length})`,
+      // `complete` tells the reader the other files cannot reach the Symbol, so a grep over them adds nothing.
+      line: `${kindLabel(scope.kind)} - ${rootNames.length} of ${workspace.sourceFiles.length} files (seeds ${seedFiles.length}; importers ${closure.importers.length}${importers?.partial || scope.kind === "implicit" ? "" : "; complete"})`,
       partial: importers?.partial ?? false,
       scanned: importers?.scanned ?? 0,
       total: workspace.sourceFiles.length,
@@ -155,6 +156,6 @@ export function scopeFields(scope: ScopeInfo | undefined): Record<string, unknow
 export function scopeHelp(scope: ScopeInfo | undefined): string[] {
   if (!scope?.partial) return [];
   return [
-    `Importer scan stopped after ${scope.scanned} of ${scope.total} files (cap ${IMPORTER_MAX_FILES} files or ${IMPORTER_MAX_MS / 1000} s) - importers in the rest are missing; run with -P <tsconfig> for one whole project`,
+    `Importer scan stopped after ${scope.scanned} of ${scope.total} files (cap ${IMPORTER_MAX_FILES} files) - importers in the rest are missing; -P <tsconfig> covers one project but misses the others`,
   ];
 }
