@@ -871,6 +871,13 @@ describe("plain JavaScript packages (no tsconfig)", () => {
     expect((data["refs"] as Payload[]).map((r) => `${r["file"]}:${r["line"]}`)).toEqual(["examples/basic.js:5", "test/app.js:9", "test/app.js:14"]);
   });
 
+  it("outline folds one-line require bindings into requires and keeps the rest in decls", async () => {
+    const data = toon((await cjs("outline", "lib/proto.js")).stdout);
+    expect(data["requires"]).toEqual(["types"]);
+    expect((data["decls"] as Payload[]).map((d) => d["name"])).not.toContain("types");
+    expect((data["decls"] as Payload[]).map((d) => d["name"])).toContain("app");
+  });
+
   it("refs on an ESM default export reach importers of ./index.js despite index.d.ts", async () => {
     const data = toon((await esm("refs", "limitQueue")).stdout);
     expect(data).toMatchObject({ declared_at: "index.js:1", refs_total: 3, textual: "3 matches in 1 files", files: 1, tests: 1 });
