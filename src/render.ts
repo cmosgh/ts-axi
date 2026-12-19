@@ -62,6 +62,50 @@ export function fenced(key: string, text: string): string {
   return jsonMode ? encode({ [key]: body }) : `${key}:\n---\n${body}\n---`;
 }
 
+/** Rows minus exact repeats (two References on one line print the same row). Order kept. */
+export function uniqueRows<T extends Obj>(rows: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    const key = JSON.stringify(r);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** `{ a: { b: [rest] } }` for keys `[a, b]`; groups keep first-seen order, rows keep theirs. */
+export function groupRows(rows: readonly Obj[], keys: readonly string[]): Obj {
+  const [key, ...more] = keys;
+  const groups = new Map<string, Obj[]>();
+  for (const r of rows) {
+    const { [key!]: k, ...rest } = r;
+    const name = String(k);
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name)!.push(rest);
+  }
+  return Object.fromEntries([...groups].map(([k, g]) => [k, more.length > 0 ? groupRows(g, more) : g]));
+}
+
+/**
+ * A row list as `name[n]{...}`, or as `name_by_<keys>` (rows grouped under each key value) when
+ * that encodes shorter: a path repeated on many rows is then written once, while a list with one
+ * row per file stays flat. Each field name has one fixed shape, so a reader can tell them apart.
+ */
+export function rowsField(name: string, rows: readonly Obj[], groupings: ReadonlyArray<readonly string[]>): Obj {
+  let best: Obj = { [name]: rows };
+  let bestLength = encode(best).length;
+  for (const keys of groupings) {
+    if (rows.length < 2 || !keys.every((k) => k in rows[0]!)) continue;
+    const candidate = { [`${name}_by_${keys.join("_")}`]: groupRows(rows, keys) };
+    const length = encode(candidate).length;
+    if (length < bestLength) {
+      best = candidate;
+      bestLength = length;
+    }
+  }
+  return best;
+}
+
 /** `--json` payload: the TOON output decoded; non-TOON text (help pages) becomes `{ text }`. */
 export function toJson(toon: string): string {
   let value: unknown;

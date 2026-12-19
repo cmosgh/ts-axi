@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { decode } from "@toon-format/toon";
 import { beforeAll, describe, expect, it } from "vitest";
 import { main } from "../src/cli.js";
+import { ungroup } from "./rows.js";
 import { committed, COMMONJS_FIXTURE, ESM_FIXTURE, FIXTURE, fixtureCopy, LEGACY_FIXTURE, MOCKS_FIXTURE, runner, WORKSPACE_FIXTURE, type RunResult } from "./helpers.js";
 
 type Payload = Record<string, unknown>;
@@ -17,7 +18,7 @@ beforeAll(() => {
 
 /** Plain TOON output (no fences) must decode. */
 function toon(stdout: string): Payload {
-  return decode(stdout, { strict: true }) as Payload;
+  return ungroup(decode(stdout, { strict: true }) as Payload);
 }
 
 /** The fenced block between the two `---` lines. */
@@ -1634,7 +1635,8 @@ export class Use {
 
   it("keeps calls, .call/as/! forms and decorators; a passed callback and a property read are not_calls", async () => {
     const data = toon((await run("callers", "Svc.run")).stdout);
-    expect((data["refs"] as Payload[]).map((r) => r["line"])).toEqual([12, 15, 15, 15]);
+    // Three calls on line 15; two print the same context, and identical rows print once. refs_total counts all four.
+    expect((data["refs"] as Payload[]).map((r) => r["line"])).toEqual([12, 15, 15]);
     expect(data).toMatchObject({ refs_total: 4, not_calls: 2 });
     const deco = toon((await run("callers", "deco")).stdout);
     expect(deco).toMatchObject({ refs_total: 1 });

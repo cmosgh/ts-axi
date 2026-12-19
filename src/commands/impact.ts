@@ -22,7 +22,7 @@ import {
   type FileInput,
 } from "../impact.js";
 import { loadProject, SOURCE_EXTENSIONS, type CallSite, type ReferenceEntry, type SemanticProject, type SyntacticIndex, type ViaEntry } from "../project.js";
-import { block, helpBlock, out } from "../render.js";
+import { block, helpBlock, out, rowsField, uniqueRows } from "../render.js";
 import { isTestFile } from "../settings.js";
 import { isFunctionLike, type Declaration, type Kind } from "../symbols.js";
 import { IMPACT_HOPS, scopeFields, scopeHelp, semanticFor } from "../scope.js";
@@ -864,7 +864,7 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
     ));
 
   const quotas = allocateBudget(listed.map((r) => shownRefs(r).length), limit);
-  const refRows = listed.flatMap((r, i) =>
+  const refRows = uniqueRows(listed.flatMap((r, i) =>
     shownRefs(r).slice(0, quotas[i]).map((e) => ({
       symbol: r.symbol,
       file: e.file,
@@ -872,9 +872,10 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
       ...(showVia ? { via: e.via ?? "-" } : {}),
       context: contextOf(lineOf(opened.index.text(opened.index.abs(e.file)), e.line), e.col),
     })),
-  );
+  ));
   const outsideTotal = listed.reduce((n, r) => n + shownRefs(r).length, 0);
-  const truncated = refRows.length < outsideTotal;
+  // Cut by the --limit quotas, not by dropped duplicate rows.
+  const truncated = listed.some((r, i) => shownRefs(r).length > quotas[i]!);
 
   const fileCounts = (r: Row): { files: number; tests: number } => {
     const files = [...new Set(r.outside.map((e) => e.file))];
@@ -963,7 +964,7 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
               };
               return Object.fromEntries(Object.entries(full).filter(([k]) => !OPT_IN.has(k) || extras.has(k)));
             }),
-            ...(refRows.length > 0 ? { refs: refRows } : {}),
+            ...(refRows.length > 0 ? rowsField("refs", refRows, [["file"], ["symbol", "file"]]) : {}),
           }
         : {}),
       ...(truncated ? { truncated: true, refs_shown: refRows.length, refs_outside_total: outsideTotal } : {}),

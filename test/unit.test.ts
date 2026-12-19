@@ -40,6 +40,8 @@ import { isPlainLocal } from "../src/commands/impact.js";
 import { collectDeclarations, registrationOf } from "../src/symbols.js";
 import { matchRows, MATCH_ROWS, narrowHints } from "../src/commands/common.js";
 import { groupSymbols } from "../src/symbols.js";
+import { groupRows, rowsField, uniqueRows } from "../src/render.js";
+import { ungroup } from "./rows.js";
 import { kebab, templateTarget, usagesIn } from "../src/templates.js";
 
 let dir: string;
@@ -52,6 +54,40 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 function settingsFile(data: unknown): void {
   writeFileSync(join(dir, ".ts-axi.json"), JSON.stringify(data));
 }
+
+describe("rowsField", () => {
+  const row = (file: string, line: number) => ({ file, line, context: `use(${line})` });
+
+  it("groups by file when files repeat, so each path is written once", () => {
+    const rows = [row("packages/core/a/very/long/path.ts", 1), row("packages/core/a/very/long/path.ts", 2), row("packages/core/a/very/long/path.ts", 3)];
+    const field = rowsField("refs", rows, [["file"]]);
+    expect(Object.keys(field)).toEqual(["refs_by_file"]);
+    expect(ungroup(field)).toEqual({ refs: rows });
+  });
+
+  it("stays flat when every file has one row (grouping would cost a header per file)", () => {
+    const rows = [row("src/a.ts", 1), row("src/b.ts", 2), row("src/c.ts", 3)];
+    expect(rowsField("refs", rows, [["file"]])).toEqual({ refs: rows });
+  });
+
+  it("nests by symbol then file when that is shortest, and round-trips", () => {
+    const rows = ["src/one/long/file.ts", "src/two/long/file.ts"].flatMap((file) => [1, 2, 3].map((line) => ({ symbol: "Service.method", ...row(file, line) })));
+    const field = rowsField("refs", rows, [["file"], ["symbol", "file"]]);
+    expect(Object.keys(field)).toEqual(["refs_by_symbol_file"]);
+    expect(ungroup(field)).toEqual({ refs: rows });
+  });
+
+  it("keeps first-seen group order and row order", () => {
+    expect(groupRows([row("b.ts", 9), row("a.ts", 1), row("b.ts", 3)], ["file"])).toEqual({
+      "b.ts": [{ line: 9, context: "use(9)" }, { line: 3, context: "use(3)" }],
+      "a.ts": [{ line: 1, context: "use(1)" }],
+    });
+  });
+
+  it("uniqueRows drops exact repeats only", () => {
+    expect(uniqueRows([row("a.ts", 1), row("a.ts", 1), { ...row("a.ts", 1), context: "other" }])).toHaveLength(2);
+  });
+});
 
 describe("loadSettings", () => {
   it("uses the defaults when no file exists", () => {

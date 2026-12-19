@@ -6,7 +6,7 @@ import { exportsCommand, EXPORTS_HELP } from "./exports.js";
 import { isPlainLocal, isTextualCandidate, onAliasLine, isUntyped, textualCount, textualNeedle, textualHint, textualLine, textualMatches, textualScan, textualScanHint, type TextualCount, type Unresolved } from "./impact.js";
 import { findOutsideProject, nearestTsconfig, type CallSite, type SemanticProject } from "../project.js";
 import { viaLine } from "../references.js";
-import { block, helpBlock, out } from "../render.js";
+import { block, helpBlock, out, rowsField, uniqueRows } from "../render.js";
 import { importerIndexFor, REFS_HOPS, scopeFields, scopeHelp, semanticFor, type ScopeInfo } from "../scope.js";
 import { loadTemplates, templatesLine, templateTarget, templateUsages } from "../templates.js";
 import { byDepthThenPath } from "../walk.js";
@@ -540,7 +540,14 @@ function renderRefs(
   const impls = sortRows([...split.implementations]);
   const { files, tests, fileList } = summary(opened, rows);
   const testRows = testSplit(opened, mergedRows<ViaRow>(rows, via, o.show), o, "refs");
-  const listed = testRows.listed;
+  const listed = uniqueRows(
+    testRows.listed.map((r) => ({
+      file: r.file,
+      line: r.line,
+      ...(o.show.via ? { via: r.via ?? "-" } : {}),
+      context: contextCell(opened, r),
+    })),
+  );
   const shown = listed.slice(0, o.limit);
   const truncated = shown.length < listed.length;
   const help: string[] = [];
@@ -586,16 +593,7 @@ function renderRefs(
       ...(impls.length > 0
         ? { implementations: o.show.implementations ? impls.map((r) => ({ file: r.file, line: r.line, symbol: r.name })) : impls.length }
         : {}),
-      ...(shown.length === 0
-        ? {}
-        : {
-            refs: shown.map((r) => ({
-              file: r.file,
-              line: r.line,
-              ...(o.show.via ? { via: r.via ?? "-" } : {}),
-              context: contextCell(opened, r),
-            })),
-          }),
+      ...(shown.length === 0 ? {} : rowsField("refs", shown, [["file"]])),
       ...(truncated ? { truncated: true } : {}),
       ...testRows.fields,
       ...(o.show.grep ? { unresolved: grepRows.length === 0 ? 0 : grepRows.slice(0, o.limit) } : {}),
@@ -674,7 +672,15 @@ function renderCallers(
   const { files, tests, fileList } = summary(opened, rows);
   const merged = mergedRows<CallSite>(rows, via, o.show);
   const testRows = testSplit(opened, merged, o, "callers");
-  const listed = testRows.listed;
+  const listed = uniqueRows(
+    testRows.listed.map((r) => ({
+      file: r.file,
+      line: r.line,
+      caller: r.caller,
+      ...(o.show.via ? { via: r.via ?? "-" } : {}),
+      context: contextCell(opened, r),
+    })),
+  );
   const shown = listed.slice(0, o.limit);
   const truncated = shown.length < listed.length;
 
@@ -719,17 +725,7 @@ function renderCallers(
       files,
       tests,
       ...viaFields(via, []),
-      ...(shown.length === 0
-        ? {}
-        : {
-            refs: shown.map((r) => ({
-              file: r.file,
-              line: r.line,
-              caller: r.caller,
-              ...(o.show.via ? { via: r.via ?? "-" } : {}),
-              context: contextCell(opened, r),
-            })),
-          }),
+      ...(shown.length === 0 ? {} : rowsField("refs", shown, [["file"]])),
       ...(truncated ? { truncated: true } : {}),
       ...testRows.fields,
       ...levels,

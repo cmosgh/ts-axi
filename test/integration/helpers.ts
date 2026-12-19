@@ -5,6 +5,7 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { decode } from "@toon-format/toon";
+import { ungroup } from "../rows.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -107,5 +108,5 @@ async function prepareCopy(src: string, modules?: string): Promise<Sample> {
 export function decodeToon(stdout: string): Record<string, unknown> {
   const fence = stdout.indexOf("\n---\n");
   const head = fence === -1 ? stdout : stdout.slice(0, fence);
-  return decode(head, { strict: true }) as Record<string, unknown>;
+  return ungroup(decode(head, { strict: true }) as Record<string, unknown>);
 }
