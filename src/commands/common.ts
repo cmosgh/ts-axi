@@ -399,9 +399,12 @@ export function numberedLines(text: string, from: number, to: number, max: numbe
   const last = Math.min(to, lines.length);
   const total = last - from + 1;
   const shownLast = max !== undefined && total > max ? from + max - 1 : last;
-  const width = Math.max(4, String(shownLast).length + 2);
-  const body = [];
-  for (let n = from; n <= shownLast; n++) body.push(`${String(n).padStart(width)} | ${lines[n - 1] ?? ""}`.trimEnd());
+  const width = String(shownLast).length;
+  const shown = lines.slice(from - 1, shownLast);
+  // Common indent is noise to a reader that has the line numbers; strip it once for the block.
+  const indent = Math.min(...shown.filter((l) => l.trim() !== "").map((l) => l.length - l.trimStart().length), Infinity);
+  const cut = Number.isFinite(indent) ? indent : 0;
+  const body = shown.map((l, i) => `${String(from + i).padStart(width)}| ${l.slice(cut)}`.trimEnd());
   if (shownLast < last) body.push(`... (truncated, ${total} lines total)`);
   return body.join("\n");
 }

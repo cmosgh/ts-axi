@@ -56,7 +56,7 @@ describe("def miss fallback", () => {
     const { stdout, exitCode } = await run("def", "handleEdge");
     expect(exitCode).toBe(0);
     expect(head(stdout)).toMatchObject({ file: "edge/fn/core.ts", line: 3, kind: "function", project: "outside (Deno edge/fn/deno.json)" });
-    expect(stdout).toContain("   4 |   return input.slice(0, EDGE_LIMIT);");
+    expect(stdout).toContain("4|   return input.slice(0, EDGE_LIMIT);");
     expect(stdout).toContain("ts-axi refs edge/fn/core.ts:3:17");
   });
 
@@ -77,7 +77,7 @@ describe("def miss fallback", () => {
   it("shows a function-local Declaration with its enclosing function", async () => {
     const { stdout } = await run("def", "onTap");
     expect(head(stdout)).toMatchObject({ file: "src/comp.ts", line: 3, kind: "function", exported: false, local_to: "Comp" });
-    expect(stdout).toContain("   4 |     console.log(handler.label);");
+    expect(stdout).toContain("4|   console.log(handler.label);");
     expect(stdout).toContain("ts-axi callers src/comp.ts:3:12");
   });
 

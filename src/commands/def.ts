@@ -29,7 +29,7 @@ export const DEF_HELP = `usage: ts-axi def <name | Class.member | path:line[:col
 flags[8]:
   --kind <function|class|method|property|variable|interface|type|enum|enum-member|namespace|state>, --in <dir|glob> (repeatable; restrict to files), --exported, --fuzzy (substring, case-insensitive), --full (whole body; default first ${BODY_LINES} lines), -P <tsconfig>, --ref <rev> (read the code at a git revision; working tree ignored), --json
 output:
-  1 match = file, line, kind, exported, signature + body fenced with file line numbers
+  1 match = file, line, kind, exported + body fenced with file line numbers (common indent stripped)
   several = matches[n]{at,kind,signature} (at = path:line) (at most ${MATCH_ROWS}; matches_total + truncated past that) + the narrowing forms (--in, --kind, Class.member, --exported) with how many each keeps
   not indexed = a function-local Declaration (local_to: Comp) or one in a file the tsconfig leaves out (project: outside (not in tsconfig.json | own tsconfig x | Deno x/deno.json)) shows the same way; several = matches[n]{at,kind,name,where} (at = path:line:col)
   none = matches: 0 + did_you_mean; when the name still occurs in source files (left-out files too), help gives the refs --grep that lists those textual matches
@@ -52,7 +52,6 @@ function detail(ctx: Opened, decls: Declaration[], full: boolean, label: string,
   const position = at ?? `${first.file}:${first.nameLine}`;
   const help = [`Run \`ts-axi refs ${position}\` for its references`];
   if (isFunctionLike(primary.kind)) help.push(`Run \`ts-axi callers ${position}\` for its call sites`);
-  help.push(`Run \`ts-axi outline ${primary.file}\` for the rest of the file`);
   if (!full && to - from + 1 > BODY_LINES) help.unshift(`Run \`ts-axi def ${label} --full\` for the whole body`);
   return out(
     block({
@@ -61,7 +60,6 @@ function detail(ctx: Opened, decls: Declaration[], full: boolean, label: string,
       line: first.nameLine,
       kind: primary.kind,
       exported: primary.exported,
-      signature: first.signature,
       ...(decls.filter((d) => !d.hasBody).length > 0 ? { overloads: decls.filter((d) => !d.hasBody).length } : {}),
       ...(isOutside(ctx, ctx.index.abs(primary.file)) ? { project: outsideReason(ctx, ctx.index.abs(primary.file)) } : {}),
       ...extra,

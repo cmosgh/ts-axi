@@ -75,7 +75,7 @@ describe("def", () => {
     expect(exitCode).toBe(0);
     expect(stdout).toContain("file: src/models/user.ts\nline: 13\nkind: method\nexported: true");
     expect(fence(stdout)).toBe(
-      ["  13 |   save(): boolean {", "  14 |     this.secret = this.id;", "  15 |     return this.secret.length > 0;", "  16 |   }"].join("\n"),
+      ["13| save(): boolean {", "14|   this.secret = this.id;", "15|   return this.secret.length > 0;", "16| }"].join("\n"),
     );
     expect(stdout).toContain("ts-axi refs src/models/user.ts:13");
     expect(stdout).toContain("ts-axi callers src/models/user.ts:13");
@@ -126,12 +126,13 @@ describe("def", () => {
 
   it("resolves a position on a Declaration line without a type check", async () => {
     const { stdout } = await run("def", "src/models/user.ts:23");
-    expect(stdout).toContain("signature: \"export function isAdmin(user: User): boolean\"");
+    expect(fence(stdout)).toContain("export function isAdmin(user: User): boolean");
     expect(stdout).not.toContain("elapsed_ms");
   });
 
   it("a constructor line names the constructor, not its parameter properties", async () => {
-    expect((await run("def", "src/models/user.ts:10")).stdout).toContain("line: 10\nkind: method\nexported: true\nsignature: \"constructor(");
+    expect((await run("def", "src/models/user.ts:10")).stdout).toContain("line: 10\nkind: method\nexported: true");
+    expect(fence((await run("def", "src/models/user.ts:10")).stdout)).toMatch(/^10\| constructor\(/);
   });
 
   it("follows a reference position to its Declaration", async () => {
@@ -1071,7 +1072,7 @@ describe("legacy JavaScript outline / def / refs", () => {
   it("def finds a self member by Owner.member and by name, with the nested function's body", async () => {
     for (const target of ["itemStore.loadItem", "loadItem"]) {
       const { stdout } = await legacy("def", target);
-      expect(stdout, target).toContain("file: client/item-store.js\nline: 19\nkind: method\nexported: true\nsignature: function loadItem(id)");
+      expect(stdout, target).toContain("file: client/item-store.js\nline: 19\nkind: method\nexported: true");
       expect(fence(stdout), target).toContain('return http.get("items/" + id);');
     }
     expect((await legacy("def", "purgeItem")).stdout).toContain("line: 27\nkind: method");
