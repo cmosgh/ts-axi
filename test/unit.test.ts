@@ -40,7 +40,7 @@ import { isPlainLocal } from "../src/commands/impact.js";
 import { collectDeclarations, registrationOf } from "../src/symbols.js";
 import { matchRows, MATCH_ROWS, narrowHints } from "../src/commands/common.js";
 import { groupSymbols } from "../src/symbols.js";
-import { groupRows, rowsField, uniqueRows } from "../src/render.js";
+import { groupRows, rowsField, uniqueRows, withoutBindingRows } from "../src/render.js";
 import { ungroup } from "./rows.js";
 import { kebab, templateTarget, usagesIn } from "../src/templates.js";
 
@@ -82,6 +82,17 @@ describe("rowsField", () => {
       "b.ts": [{ line: 9, context: "use(9)" }, { line: 3, context: "use(3)" }],
       "a.ts": [{ line: 1, context: "use(1)" }],
     });
+  });
+
+  it("withoutBindingRows folds an import only where the file also lists a use; a barrel keeps its re-export", () => {
+    const rows = [
+      { file: "src/use.ts", line: 1, binding: true },
+      { file: "src/use.ts", line: 9, binding: false },
+      { file: "src/index.ts", line: 3, binding: true },
+    ];
+    const r = withoutBindingRows(rows, (x) => x.binding);
+    expect(r.rows.map((x) => `${x.file}:${x.line}`)).toEqual(["src/use.ts:9", "src/index.ts:3"]);
+    expect(r.hidden).toBe(1);
   });
 
   it("uniqueRows drops exact repeats only", () => {

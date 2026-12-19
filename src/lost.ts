@@ -165,7 +165,7 @@ function isBindingNode(node: ts.Node): boolean {
 }
 
 /** An import or re-export binding: it names the Symbol without using it. */
-function isBinding(semantic: SemanticProject, abs: string, line: number, col: number): boolean {
+export function isBinding(semantic: SemanticProject, abs: string, line: number, col: number): boolean {
   const sf = semantic.program.getSourceFile(abs);
   if (!sf) return false;
   return isBindingNode(nodeAt(sf, sf.getPositionOfLineAndCharacter(line - 1, col - 1)));

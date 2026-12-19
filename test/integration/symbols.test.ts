@@ -154,21 +154,17 @@ describe("refs", () => {
       tests: 2,
     });
     const refs = rowsOf(data, "refs");
+    // Each file's import line folds into import_rows: a use in the same file is listed.
     expect(locations(refs)).toEqual([
-      "src/components/Counter.tsx:2",
       "src/components/Counter.tsx:12",
-      "src/components/ProductCard.tsx:1",
       "src/components/ProductCard.tsx:13",
-      "src/lib/analytics.js:1",
       "src/lib/analytics.js:4",
-      "src/lib/cart.ts:1",
       "src/lib/cart.ts:34",
-      "src/lib/cart.it.ts:2",
       "src/lib/cart.it.ts:8",
-      "src/lib/format.test.ts:2",
       "src/lib/format.test.ts:6",
       "src/lib/format.test.ts:9",
     ]);
+    expect(data["import_rows"]).toBe(6);
     expect(refs.some((r) => String(r["file"]).endsWith("index.astro"))).toBe(false);
     expect(refs.some((r) => r["file"] === "src/lib/format.ts")).toBe(false);
   });
@@ -249,13 +245,12 @@ describe("components and hooks", () => {
     expect(data).toMatchObject({ file: "src/components/ProductList.tsx", line: 6, kind: "function", exported: true });
   });
 
-  it("refs ProductCard includes the import and the JSX usage", async () => {
+  it("refs ProductCard lists the JSX usage and counts the import", async () => {
     const data = await toon("refs", "ProductCard");
-    expect(data).toMatchObject({ symbol: "ProductCard", kind: "function", declared_at: "src/components/ProductCard.tsx:8", refs_total: 2, files: 1, tests: 0 });
+    expect(data).toMatchObject({ symbol: "ProductCard", kind: "function", declared_at: "src/components/ProductCard.tsx:8", refs_total: 2, files: 1, tests: 0, import_rows: 1 });
     const refs = rowsOf(data, "refs");
-    expect(locations(refs)).toEqual(["src/components/ProductList.tsx:4", "src/components/ProductList.tsx:20"]);
-    expect(String(refs[0]?.["context"])).toContain("import { ProductCard }");
-    expect(String(refs[1]?.["context"])).toContain("<ProductCard");
+    expect(locations(refs)).toEqual(["src/components/ProductList.tsx:20"]);
+    expect(String(refs[0]?.["context"])).toContain("<ProductCard");
   });
 
   it("callers ProductCard counts the JSX usage as a call from ProductList", async () => {
@@ -277,11 +272,10 @@ describe("components and hooks", () => {
     expect(data).toMatchObject({ declared_at: "src/hooks/useLocalStorage.ts:13", refs_total: 4, files: 2, tests: 0 });
     const refs = rowsOf(data, "refs");
     expect(locations(refs)).toEqual([
-      "src/components/CartBadge.tsx:2",
       "src/components/CartBadge.tsx:8",
-      "src/hooks/useCart.ts:2",
       "src/hooks/useCart.ts:24",
     ]);
+    expect(data["import_rows"]).toBe(2);
     expect(refs.some((r) => r["file"] === "src/hooks/useLocalStorage.ts")).toBe(false);
   });
 
@@ -298,9 +292,9 @@ describe("components and hooks", () => {
     expect(locations(rowsOf(data, "refs"))).toEqual([
       "src/hooks/useCart.ts:14",
       "src/hooks/useCart.ts:27",
-      "src/hooks/useCart.test.ts:3",
       "src/hooks/useCart.test.ts:12",
     ]);
+    expect(data["import_rows"]).toBe(1);
   });
 
   it("def useLocalStorage fences the generic hook body with useState", async () => {

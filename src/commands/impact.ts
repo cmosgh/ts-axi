@@ -22,7 +22,7 @@ import {
   type FileInput,
 } from "../impact.js";
 import { loadProject, SOURCE_EXTENSIONS, type CallSite, type ReferenceEntry, type SemanticProject, type SyntacticIndex, type ViaEntry } from "../project.js";
-import { block, helpBlock, out, rowsField, uniqueRows } from "../render.js";
+import { block, helpBlock, out, rowsField, uniqueRows, withoutBindingRows } from "../render.js";
 import { isTestFile } from "../settings.js";
 import { isFunctionLike, type Declaration, type Kind } from "../symbols.js";
 import { IMPACT_HOPS, scopeFields, scopeHelp, semanticFor } from "../scope.js";
@@ -30,7 +30,7 @@ import { isTemplatePath, loadTemplates, templateTarget, templateUsages, usagesIn
 import { walkFiles } from "../walk.js";
 import { contextOf, DIAGNOSTICS_DOC, diagnosticsFields, lineOf, open, projectFields, type Opened } from "./common.js";
 import { outsideFiles } from "./miss.js";
-import { lostRows, lostTargets, type LostRow } from "../lost.js";
+import { isBinding, lostRows, lostTargets, type LostRow } from "../lost.js";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 500;
@@ -50,7 +50,8 @@ output:
   change = signature | removed | type | added | body | modified (before unavailable) - riskiest first
   textual = column added only when an untyped (JavaScript; implicit project) Symbol has more whole-word matches outside the change set than refs_outside - those are uses the checker cannot resolve (declaring file only for a non-exported local); - for typed rows; such a Change is never local_only
   refs_* / files / tests count direct References only; via = References outside the change set that reach the Symbol through an interface or base member it implements (or name an override of it) - they MAY call it
-  refs[n]{symbol,file,line,context} = References outside the change set; truncated + refs_shown + refs_outside_total when cut
+  refs[n]{symbol,file,line,context} = References outside the change set; printed as refs_by_file or refs_by_symbol_file (rows grouped under each value) when that is shorter; truncated + refs_shown + refs_outside_total when cut
+  import_rows = import lines not listed because the same file lists another row for that Symbol (kept for removed Symbols)
   notes[n]{symbol,note} = a signature change of a member that implements an interface or base member (the contract may break)
   local_only = Changes with no Reference outside the change set, those declared in Test files counted in local_only_tests; --local lists all as local_only[n]{symbol,change,at,exported,test}; file_level[n]{file,lines} = changed lines outside any Declaration
   lost_callers[n]{symbol,kind,at,removed,test_refs} (--lost) = Declarations the diff does not change whose last non-test Reference it removed (removed = that Reference, before side); test_refs = Test file References left
@@ -863,9 +864,19 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
       { change: b.change.change, exported: b.exported, refsOutside: 0, file: b.change.file, line: rowDecl(b).line },
     ));
 
-  const quotas = allocateBudget(listed.map((r) => shownRefs(r).length), limit);
+  // Import bindings fold into the file's other rows (per changed Symbol); counts stay as they are.
+  // A removed Symbol keeps them: the import is itself a line that breaks.
+  const visible = new Map<Row, { rows: Array<ReferenceEntry & { via?: string }>; hidden: number }>();
+  const visibleRefs = (r: Row) => {
+    if (!visible.has(r)) {
+      const removed = r.change.change === "removed";
+      visible.set(r, withoutBindingRows(shownRefs(r), (e) => !removed && isBinding(semantic, opened.index.abs(e.file), e.line, e.col)));
+    }
+    return visible.get(r)!;
+  };
+  const quotas = allocateBudget(listed.map((r) => visibleRefs(r).rows.length), limit);
   const refRows = uniqueRows(listed.flatMap((r, i) =>
-    shownRefs(r).slice(0, quotas[i]).map((e) => ({
+    visibleRefs(r).rows.slice(0, quotas[i]).map((e) => ({
       symbol: r.symbol,
       file: e.file,
       line: e.line,
@@ -875,7 +886,9 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
   ));
   const outsideTotal = listed.reduce((n, r) => n + shownRefs(r).length, 0);
   // Cut by the --limit quotas, not by dropped duplicate rows.
-  const truncated = listed.some((r, i) => shownRefs(r).length > quotas[i]!);
+  const truncated = listed.some((r, i) => visibleRefs(r).rows.length > quotas[i]!);
+  const visibleTotal = listed.reduce((n, r) => n + visibleRefs(r).rows.length, 0);
+  const importRows = listed.reduce((n, r) => n + visibleRefs(r).hidden, 0);
 
   const fileCounts = (r: Row): { files: number; tests: number } => {
     const files = [...new Set(r.outside.map((e) => e.file))];
@@ -920,7 +933,7 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
   if (listed.length > 0 && extras.size === 0) help.push(`Run \`${rerun(arg, parsed, "--fields files,tests")}\` for how many files and Test files reference each Symbol`);
   const removedTop = listed.find((r) => r.change.change === "removed");
   if (removedTop) help.push(`${removedTop.symbol} was removed but is still referenced - those files break`);
-  if (truncated) help.push(`Showing ${refRows.length} of ${outsideTotal} ref rows; run \`${rerun(arg, parsed, `--limit ${Math.min(MAX_LIMIT, outsideTotal)}`)}\` for more`);
+  if (truncated) help.push(`Showing ${refRows.length} of ${visibleTotal} ref rows; run \`${rerun(arg, parsed, `--limit ${Math.min(MAX_LIMIT, visibleTotal)}`)}\` for more`);
   const gap = listed.reduce((n, r) => n + textualGap(r), 0);
   if (gap > 0 && !grep) help.unshift(textualHint(rerun(arg, parsed, "--grep"), gap));
   if (spots.length > 0 && !grep && gap === 0) help.push(`Run \`${rerun(arg, parsed, "--grep")}\` for textual matches the checker cannot see`);
@@ -965,6 +978,7 @@ export async function impactCommand(args: string[], ctx: CommandContext): Promis
               return Object.fromEntries(Object.entries(full).filter(([k]) => !OPT_IN.has(k) || extras.has(k)));
             }),
             ...(refRows.length > 0 ? rowsField("refs", refRows, [["file"], ["symbol", "file"]]) : {}),
+            ...(importRows > 0 ? { import_rows: importRows } : {}),
           }
         : {}),
       ...(truncated ? { truncated: true, refs_shown: refRows.length, refs_outside_total: outsideTotal } : {}),

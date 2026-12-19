@@ -132,11 +132,12 @@ interface Location {
 }
 
 /** Every file:line the outputs list, and the largest textual + template count any of them prints. */
-function axiLocations(outputs: string[]): { listed: Set<string>; counted: number; perFile: Map<string, number> } {
+function axiLocations(outputs: string[]): { listed: Set<string>; counted: number; perFile: Map<string, number>; importRows: number } {
   const listed = new Set<string>();
   // test_refs{file,count}: Test file rows collapsed to a count per file.
   const perFile = new Map<string, number>();
   let counted = 0;
+  let importRows = 0;
   for (const stdout of outputs) {
     const fence = stdout.indexOf("\n---\n");
     const head = (fence === -1 ? stdout : stdout.slice(0, fence)).replace(/^warning: .*\n/gm, "");
@@ -164,8 +165,9 @@ function axiLocations(outputs: string[]): { listed: Set<string>; counted: number
     }
     const n = (v: unknown) => (typeof v === "string" ? Number(/^(\d+)/.exec(v)?.[1] ?? 0) : 0);
     counted = Math.max(counted, n(data["textual"]) + n(data["templates"]));
+    importRows = Math.max(importRows, Number(data["import_rows"] ?? 0));
   }
-  return { listed, counted, perFile };
+  return { listed, counted, perFile, importRows };
 }
 
 // ---------------------------------------------------------------- grep workflow
@@ -423,7 +425,7 @@ export function targetsOf(axiOutputs: string[]): Set<string> {
 
 /** Which grep hits that are real uses the ts-axi outputs list, count, or miss. */
 export function recallOf(axiOutputs: string[], grepHits: Hit[], task: Task): Recall {
-  const { listed, counted, perFile } = axiLocations(axiOutputs);
+  const { listed, counted, perFile, importRows } = axiLocations(axiOutputs);
   const seen = new Set<string>();
   const hits = grepHits.filter((h) => {
     const key = `${h.file}:${h.line}`;
@@ -441,14 +443,22 @@ export function recallOf(axiOutputs: string[], grepHits: Hit[], task: Task): Rec
     fileBudget.set(h.file, left - 1);
     return true;
   });
-  const unlisted = notListed.filter((h) => !h.inDiff && !byFile.includes(h));
+  // import_rows: import lines folded into files that list another row; covers at most that many such lines.
+  const listedFiles = new Set([...listed].map((l) => l.replace(/:\d+$/, "")));
+  let importBudget = importRows;
+  const byImport = notListed.filter((h) => {
+    if (h.inDiff || byFile.includes(h) || importBudget === 0 || !listedFiles.has(h.file) || !/^\s*(import|export)\b/.test(h.text)) return false;
+    importBudget--;
+    return true;
+  });
+  const unlisted = notListed.filter((h) => !h.inDiff && !byFile.includes(h) && !byImport.includes(h));
   // A count covers what it counts beyond the rows already listed, never more.
   const byCount = unlisted.length <= Math.max(0, counted - listedHits) ? unlisted.length : 0;
   const missingHits = byCount ? [] : unlisted;
   return {
     hits: hits.length,
     listed: listedHits,
-    counted: byCount + byFile.length,
+    counted: byCount + byFile.length + byImport.length,
     inDiff: notListed.filter((h) => h.inDiff).length,
     missing: missingHits.map((h) => `${h.file}:${h.line}: ${h.text.trim()}`),
     missingHits,
