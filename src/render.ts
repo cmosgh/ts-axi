@@ -2,9 +2,22 @@ import { decode, encode } from "@toon-format/toon";
 
 export type Obj = Record<string, unknown>;
 
-/** Encode one structured block as TOON. */
+/** Keys that say the result is cut or scoped: printed before the first list so `| head` keeps them. */
+const SIGNALS = new Set(["truncated", "refs_shown", "refs_outside_total", "matches_total", "decls_total", "unresolved_total", "scope", "scope_partial"]);
+
+/** Encode one structured block as TOON; completeness signals move ahead of the first list or nested object. */
 export function block(value: Obj): string {
-  return encode(value);
+  return encode(signalsFirst(value));
+}
+
+export function signalsFirst(value: Obj): Obj {
+  const keys = Object.keys(value);
+  const firstBulk = keys.findIndex((k) => !SIGNALS.has(k) && typeof value[k] === "object" && value[k] !== null);
+  if (firstBulk < 0 || !keys.some((k, i) => i > firstBulk && SIGNALS.has(k))) return value;
+  const head = keys.slice(0, firstBulk);
+  const signals = keys.slice(firstBulk).filter((k) => SIGNALS.has(k));
+  const rest = keys.slice(firstBulk).filter((k) => !SIGNALS.has(k));
+  return Object.fromEntries([...head, ...signals, ...rest].map((k) => [k, value[k]]));
 }
 
 let jsonMode = false;

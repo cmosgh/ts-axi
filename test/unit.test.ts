@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { signalsFirst } from "../src/render.js";
 import { spansTemplate } from "../src/commands/common.js";
 import { trivialSignature } from "../src/commands/outline.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -1162,5 +1163,13 @@ describe("spansTemplate", () => {
     expect(spansTemplate(["const q = `", "  SELECT 1", "`;"])).toBe(true);
     expect(spansTemplate(["const a = `x ${y}`;", "return a;"])).toBe(false);
     expect(spansTemplate(["const a = '\\`';"])).toBe(false);
+  });
+});
+
+describe("signalsFirst", () => {
+  it("moves truncated / scope keys ahead of the first list, keeps the rest in order", () => {
+    const v = signalsFirst({ symbol: "x", refs_total: 3, refs: [{ a: 1 }], truncated: true, test_refs: [], scope: "s" });
+    expect(Object.keys(v)).toEqual(["symbol", "refs_total", "truncated", "scope", "refs", "test_refs"]);
+    expect(Object.keys(signalsFirst({ a: 1, truncated: true }))).toEqual(["a", "truncated"]);
   });
 });

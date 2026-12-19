@@ -114,6 +114,8 @@ function detail(ctx: Opened, decls: Declaration[], full: boolean, label: string,
       exported: primary.exported,
       ...(decls.filter((d) => !d.hasBody).length > 0 ? { overloads: decls.filter((d) => !d.hasBody).length } : {}),
       ...(isOutside(ctx, ctx.index.abs(primary.file)) ? { project: outsideReason(ctx, ctx.index.abs(primary.file)) } : {}),
+      // Above the fence, so a reader that cuts the output with head still learns the body is cut.
+      ...(!full && to - from + 1 > BODY_LINES ? { truncated: `${BODY_LINES} of ${to - from + 1} lines` } : {}),
       ...extra,
     }),
     fenced("body", body),

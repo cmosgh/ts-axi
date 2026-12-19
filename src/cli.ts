@@ -21,12 +21,14 @@ export const TOP_HELP = `usage: ts-axi [command] [args] [flags]
 commands[9]:
   (none)=project overview, def, refs, callers, outline, impact, anchor (is a review comment's file:line in the diff), config, setup (opt-in session hooks)
 targets:
-  name (save), member (User.save) or position (src/a.ts:42 or src/a.ts:42:7)
+  name (save), member (User.save) or position (src/a.ts:42 or src/a.ts:42:7); def and outline take several in one call
+output:
+  already bounded (--limit rows; def body 60 lines, --full for all); truncated, scope and scope_partial come before the lists - no need to pipe through head
 flags[5]:
   -P <tsconfig> (after the command; default nearest tsconfig.json), --ref <rev> (def/refs/callers/outline; read a git revision instead of the working tree), --json (anywhere), --help, -v/-V/--version
 examples:
   ts-axi
-  ts-axi def User.save
+  ts-axi def User.save User.load
   ts-axi refs src/models/user.ts:12
   ts-axi callers runSync --depth 2
   ts-axi refs User.save --ref origin/main
