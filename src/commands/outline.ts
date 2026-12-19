@@ -16,7 +16,7 @@ export const OUTLINE_HELP = `usage: ts-axi outline <file | glob>... [flags]
 flags[5]:
   --exported (alias --exports; exported Declarations only), --fields exported (adds an exported column), -P <tsconfig> (file list for globs), --ref <rev> (the file at a git revision), --json
 output:
-  one file = file + decls[n]{line,kind,name,signature}; several = decls[n]{at,kind,name,signature} (at = path:line); --exported keeps only exported Declarations, --fields exported adds the column
+  one file = file + decls[n]{line,kind,name,signature} (signature empty when it only repeats kind and name); several = decls[n]{at,kind,name,signature} (at = path:line); --exported keeps only exported Declarations, --fields exported adds the column
   class members follow their class as Class.member; at most ${MAX_ROWS} rows
   kind state = a ui-router / ngRoute state as states.<name> (routes.<path>); its callbacks follow as states.<name>.resolve.<key> / states.<name>.onEnter
 examples[3]:
@@ -99,7 +99,7 @@ export async function outlineCommand(args: string[], ctx: CommandContext): Promi
     kind: d.kind,
     name: d.qualifiedName,
     ...(showExported ? { exported: d.exported } : {}),
-    signature: d.signature,
+    signature: trivialSignature(d) ? "" : d.signature,
   }));
 
   const help: string[] = [];
@@ -118,6 +118,12 @@ export async function outlineCommand(args: string[], ctx: CommandContext): Promi
     }),
     helpBlock(help),
   );
+}
+
+/** A signature that only repeats kind and name (`const x`, `class A`, a bare property) says nothing the row does not. */
+export function trivialSignature(d: Pick<Declaration, "name" | "signature">): boolean {
+  const sig = d.signature.trim();
+  return sig === d.name || new RegExp(`^(?:declare )?(?:const|let|var|class|abstract class|function|enum|const enum|namespace|module) ${d.name.replace(/[$.*+?^(){}|[\]\\]/g, "\\$&")}$`).test(sig);
 }
 
 function isInterfaceMember(fileDecls: Declaration[], d: Declaration): boolean {

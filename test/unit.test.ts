@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { trivialSignature } from "../src/commands/outline.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1152,5 +1153,16 @@ describe("textual scope (isPlainLocal)", () => {
   it("a script's top-level binding is a global; members are never local", () => {
     expect(local("a.js", "function shared() {}", "shared")).toBe(false);
     expect(local("a.js", "function make() { return { item: () => 1 }; }", "item")).toBe(false);
+  });
+});
+
+describe("trivialSignature", () => {
+  it("blanks a signature that only repeats kind and name, keeps one that says more", () => {
+    expect(trivialSignature({ name: "moment", signature: "const moment" })).toBe(true);
+    expect(trivialSignature({ name: "Svc", signature: "class Svc" })).toBe(true);
+    expect(trivialSignature({ name: "count", signature: "count" })).toBe(true);
+    expect(trivialSignature({ name: "$x", signature: "let $x" })).toBe(true);
+    expect(trivialSignature({ name: "Svc", signature: "export class Svc" })).toBe(false);
+    expect(trivialSignature({ name: "get", signature: "get(id)" })).toBe(false);
   });
 });
