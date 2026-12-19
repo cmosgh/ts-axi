@@ -139,7 +139,6 @@ export interface IndexOptions {
 }
 
 export const IMPORTER_MAX_FILES = 50_000;
-export const IMPORTER_MAX_MS = 3_000;
 
 /** Reads every candidate once (bounded) and inverts its resolved imports. */
 export function buildImporterIndex(
@@ -149,7 +148,8 @@ export function buildImporterIndex(
   options: IndexOptions = {},
 ): ImporterIndex {
   const maxFiles = options.maxFiles ?? IMPORTER_MAX_FILES;
-  const deadline = performance.now() + (options.maxMs ?? IMPORTER_MAX_MS);
+  // No time cap by default: a cut on a busy machine silently drops importers; only the file count bounds the scan.
+  const deadline = options.maxMs === undefined ? Infinity : performance.now() + options.maxMs;
   const reverse = new Map<string, Importer[]>();
   let scanned = 0;
   let partial = false;

@@ -262,7 +262,7 @@ Without `-P`, `refs`, `callers` and `impact` do not type-check the whole repo. T
 scope: nx workspace - 30 of 5433 files (seeds 1; importers 29)
 ```
 
-`scope_partial: true` means the importer scan stopped at its cap (50k files or 3 s); the help line says what is missing. `-P <tsconfig>` still analyses exactly one project; when it finds nothing, `found_outside_project` lists the importers outside it. A `-P` tsconfig that only holds `references` (an Nx project's `tsconfig.json`) is expanded to the configs it references: `tsconfig: libs/shared/tsconfig.json (2 referenced configs)`.
+`scope_partial: true` means the importer scan stopped at its cap (50k files; there is no time cap); the help line says what is missing. A full scan in a typed workspace adds `complete` to the `scope` line. `-P <tsconfig>` still analyses exactly one project, and inside a workspace it prints a `warning` that uses in the other projects are not searched; when it finds nothing, `found_outside_project` lists the importers outside it. A `-P` tsconfig that only holds `references` (an Nx project's `tsconfig.json`) is expanded to the configs it references: `tsconfig: libs/shared/tsconfig.json (2 referenced configs)`.
 
 Files are listed with `git ls-files` (tracked plus untracked, gitignore applied), so nested worktrees and ignored copies are never analysed. Outside git, a directory walk skips `node_modules`, build output, `.claude`, `.cursor`, `.idea`, `.vscode` and any nested checkout.
 
