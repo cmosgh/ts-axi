@@ -62,17 +62,6 @@ export function fenced(key: string, text: string): string {
   return jsonMode ? encode({ [key]: body }) : `${key}:\n---\n${body}\n---`;
 }
 
-/**
- * Rows minus import and re-export bindings in files that also list a use: the use already says the
- * file reaches the Symbol. A file whose only row is its binding (a barrel) keeps it.
- */
-export function withoutBindingRows<T extends { file: string }>(rows: readonly T[], isBinding: (row: T) => boolean): { rows: T[]; hidden: number } {
-  const binding = rows.map(isBinding);
-  const used = new Set(rows.filter((_, i) => !binding[i]).map((r) => r.file));
-  const kept = rows.filter((r, i) => !binding[i] || !used.has(r.file));
-  return { rows: kept, hidden: rows.length - kept.length };
-}
-
 /** Rows minus exact repeats (two References on one line print the same row). Order kept. */
 export function uniqueRows<T extends Obj>(rows: readonly T[]): T[] {
   const seen = new Set<string>();

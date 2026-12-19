@@ -6,8 +6,7 @@ import { exportsCommand, EXPORTS_HELP } from "./exports.js";
 import { isPlainLocal, isTextualCandidate, onAliasLine, isUntyped, textualCount, textualNeedle, textualHint, textualLine, textualMatches, textualScan, textualScanHint, type TextualCount, type Unresolved } from "./impact.js";
 import { findOutsideProject, nearestTsconfig, type CallSite, type SemanticProject } from "../project.js";
 import { viaLine } from "../references.js";
-import { block, helpBlock, out, rowsField, uniqueRows, withoutBindingRows } from "../render.js";
-import { isBinding } from "../lost.js";
+import { block, helpBlock, out, rowsField, uniqueRows } from "../render.js";
 import { importerIndexFor, REFS_HOPS, scopeFields, scopeHelp, semanticFor, type ScopeInfo } from "../scope.js";
 import { loadTemplates, templatesLine, templateTarget, templateUsages } from "../templates.js";
 import { byDepthThenPath } from "../walk.js";
@@ -69,7 +68,7 @@ flags[15]:
   --grep (adds unresolved[n]{file,line,context} - textual matches of the name that are not References; also searches .astro/.vue/.svelte/.mdx/.html)
   --kind calls = same as \`ts-axi callers\`
 output:
-  symbol, kind, declared_at, refs_total, files, tests, refs[n]{file,line,context} (Declarations excluded; non-test files first; refs_by_file when grouping by file is shorter), import_rows (import lines folded into a file that lists another row), elapsed_ms
+  symbol, kind, declared_at, refs_total, files, tests, refs[n]{file,line,context} (Declarations excluded; non-test files first), elapsed_ms
   same_name_members: n (Other.prop) = for a property - members of other types with the same name (a DTO filled from an entity); their References are not counted; the names are listed up to ${SAME_NAME_ROWS}
   ${VIA_DOC}
   note = the name is registered by a string ('Name' in .controller('Name', fn), or fn a same-file function named by identifier) - its uses are textual; add --grep
@@ -89,7 +88,7 @@ flags[14]:
   ${SHARED_FLAGS}
   --depth <1-3> (default 1; levels > 1 print callers_depthN[n]{caller,file,count}, no locations)
 output:
-  symbol, kind, declared_at, refs_total, files, tests, refs[n]{file,line,caller,context} (non-test files first; refs_by_file when grouping by file is shorter), elapsed_ms
+  symbol, kind, declared_at, refs_total, files, tests, refs[n]{file,line,caller,context} (non-test files first), elapsed_ms
   refs_total = calls only - the callee of a call, new, tagged template, decorator or JSX tag (fn.call/apply/bind count)
   not_calls: n = References that are no call (mock setup like x.fn.mockResolvedValue; expect(x.fn); a callback passed on) - listed by refs
   caller = enclosing function or method; (top-level) for module code
@@ -541,9 +540,8 @@ function renderRefs(
   const impls = sortRows([...split.implementations]);
   const { files, tests, fileList } = summary(opened, rows);
   const testRows = testSplit(opened, mergedRows<ViaRow>(rows, via, o.show), o, "refs");
-  const bindings = withoutBindingRows(testRows.listed, (r) => isBinding(semantic, opened.index.abs(r.file), r.line, r.col));
   const listed = uniqueRows(
-    bindings.rows.map((r) => ({
+    testRows.listed.map((r) => ({
       file: r.file,
       line: r.line,
       ...(o.show.via ? { via: r.via ?? "-" } : {}),
@@ -596,7 +594,6 @@ function renderRefs(
         ? { implementations: o.show.implementations ? impls.map((r) => ({ file: r.file, line: r.line, symbol: r.name })) : impls.length }
         : {}),
       ...(shown.length === 0 ? {} : rowsField("refs", shown, [["file"]])),
-      ...(bindings.hidden > 0 ? { import_rows: bindings.hidden } : {}),
       ...(truncated ? { truncated: true } : {}),
       ...testRows.fields,
       ...(o.show.grep ? { unresolved: grepRows.length === 0 ? 0 : grepRows.slice(0, o.limit) } : {}),

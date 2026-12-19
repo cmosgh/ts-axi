@@ -212,9 +212,7 @@ describe("refs", () => {
     const data = toon((await run("refs", "runSync", "--tests")).stdout);
     const rows = (data["refs"] as Payload[]).map((r) => r["file"]);
     expect(rows.at(-1)).toBe("src/services/sync.test.ts");
-    // Import lines of files that also list a use fold into import_rows.
-    expect(rows).toHaveLength(3);
-    expect(data).toMatchObject({ refs_total: 5, import_rows: 2 });
+    expect(rows).toHaveLength(5);
     expect(data["test_refs"]).toBeUndefined();
   });
 
@@ -227,7 +225,7 @@ describe("refs", () => {
     const data = toon((await run("refs", "runSync", "--limit", "1", "--tests")).stdout);
     expect(data["refs"]).toHaveLength(1);
     expect(data).toMatchObject({ refs_total: 5, truncated: true });
-    expect(data["help"]).toEqual(expect.arrayContaining([expect.stringContaining("--limit 3")]));
+    expect(data["help"]).toEqual(expect.arrayContaining([expect.stringContaining("--limit 5")]));
   });
 
   it("--kind calls is the same as callers", async () => {
@@ -471,9 +469,7 @@ describe("impact", () => {
     r.edit("src/services/parse.ts", "parse(raw: string)", "parse(raw: string, radix = 10)");
     const data = await impact(r);
     expect(changed(data)[0]).toMatchObject({ symbol: "parse", change: "signature", exported: true, refs_outside: 2, files: 1, tests: 0 });
-    // The import on line 2 folds into import_rows: line 7 already lists the file.
-    expect(refsOf(data, "parse")).toEqual(["src/services/sync.ts:7"]);
-    expect(data["import_rows"]).toBe(1);
+    expect(refsOf(data, "parse")).toEqual(["src/services/sync.ts:2", "src/services/sync.ts:7"]);
     expect(data["blind_spots"]).toBe(0);
   });
 
@@ -482,9 +478,7 @@ describe("impact", () => {
     r.edit("src/services/sync.ts", "export function syncAll(batches: string[][]): number {\n  let total = 0;\n  for (const batch of batches) total += runSync(batch);\n  return total;\n}\n", "");
     const data = await impact(r);
     expect(changed(data)[0]).toMatchObject({ symbol: "syncAll", change: "removed", exported: true, at: "src/services/sync.ts:16", refs_outside: 2 });
-    // A removed Symbol keeps its import rows: each import breaks too.
     expect(refsOf(data, "syncAll")).toEqual(["src/dynamic.ts:1", "src/dynamic.ts:11"]);
-    expect(data["import_rows"]).toBeUndefined();
     expect(data["diagnostics"]).toBeGreaterThan(0);
   });
 
@@ -543,7 +537,7 @@ describe("impact", () => {
     r.edit("src/services/parse.ts", "parse(raw: string)", "parse(raw: string, radix = 10)");
     const data = await impact(r);
     expect(changed(data).map((c) => `${c["symbol"]} ${c["change"]}`)).toEqual(["parse signature", "Entity type"]);
-    expect(refsOf(data, "Entity")).toEqual(["src/models/user.ts:5"]);
+    expect(refsOf(data, "Entity")).toEqual(["src/models/user.ts:1", "src/models/user.ts:5"]);
   });
 
   it("an import-only edit is one file-level change with no References", async () => {
@@ -655,7 +649,7 @@ describe("impact", () => {
     expect(new Set(rows.map((x) => x["symbol"])).size).toBe(3);
     const total = changed(data).reduce((n, c) => n + (c["refs_outside"] as number), 0);
     expect(data).toMatchObject({ truncated: true, refs_shown: 3, refs_outside_total: total });
-    expect(data["help"]).toEqual(expect.arrayContaining([expect.stringContaining(`ts-axi impact --fields all --limit ${total - Number(data["import_rows"] ?? 0)}`)]));
+    expect(data["help"]).toEqual(expect.arrayContaining([expect.stringContaining(`ts-axi impact --fields all --limit ${total}`)]));
   });
 
   it("--depth 2 adds callers_depth2 counts per file", async () => {
