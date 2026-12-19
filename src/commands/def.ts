@@ -2,8 +2,8 @@ import { bool, expectPositionals, flag, parseArgs } from "../args.js";
 import type { CommandContext } from "../context.js";
 import { semanticFor } from "../scope.js";
 import { textualScan, textualScanHint } from "./impact.js";
-import { block, fenced, helpBlock, isJsonMode, out, renderErrorOutput } from "../render.js";
-import { decode, encode } from "@toon-format/toon";
+import { block, fenced, helpBlock, isJsonMode, out, setJsonMode } from "../render.js";
+import { decode } from "@toon-format/toon";
 import { AxiError } from "../errors.js";
 import { isOutside, missFallback, missRows, notSearched, outsideReason } from "./miss.js";
 import { isFunctionLike, kindFromScriptElement, parseTarget, type Declaration, type SymbolGroup } from "../symbols.js";
@@ -36,7 +36,7 @@ output:
   1 match = file, line, kind, exported + body fenced with file line numbers (common indent stripped)
   several = matches[n]{at,kind,signature} (at = path:line) (at most ${MATCH_ROWS}; matches_total + truncated past that) + the narrowing forms (--in, --kind, Class.member, --exported) with how many each keeps
   not indexed = a function-local Declaration (local_to: Comp) or one in a file the tsconfig leaves out (project: outside (not in tsconfig.json | own tsconfig x | Deno x/deno.json)) shows the same way; several = matches[n]{at,kind,name,where} (at = path:line:col)
-  several targets (ts-axi def A B.m file.ts:12, at most ${MAX_TARGETS}) = one section per target, each opened by target: <arg>, flags apply to all; one merged help (--json: defs[n])
+  several targets (ts-axi def A B.m file.ts:12, at most ${MAX_TARGETS}; flags apply to all) = defs[n]{n,target,file,line,kind,exported} + body_<n> fences (--json: body inside each row) + unresolved[n]{target,result} for misses and ambiguous names; one merged help
   none = matches: 0 + did_you_mean; when the name still occurs in source files (left-out files too), help gives the refs --grep that lists those textual matches
 examples[6]:
   ts-axi def User
@@ -48,37 +48,47 @@ examples[6]:
 `;
 
 const COMMAND = "ts-axi def";
-const HELP_RE = /^help\[\d+\]:\n((?: {2}- .*(?:\n|$))*)/m;
 
-/** Several targets in one call: one project load, one section per target, the help lines merged. */
+/** Several targets in one call: one table of the resolved ones, their bodies as body_<n> fences, the rest under unresolved; help merged. */
 async function defMany(args: string[], targets: string[], ctx: CommandContext): Promise<string> {
   if (targets.length > MAX_TARGETS) throw new AxiError(`at most ${MAX_TARGETS} targets per call`, "VALIDATION_ERROR", [`Split the ${targets.length} targets over several calls`]);
   const rest = [...args];
   for (const t of targets) rest.splice(rest.indexOf(t), 1);
-  const sections: string[] = [];
+  const json = isJsonMode();
+  const results: Array<Record<string, unknown>> = [];
+  // Each target renders as in --json (body as a string field), so the parts can be regrouped.
+  setJsonMode(true);
+  try {
+    for (const t of targets) {
+      try {
+        results.push(decode(await defCommand([t, ...rest], ctx), { strict: true }) as Record<string, unknown>);
+      } catch (error) {
+        if (!(error instanceof AxiError)) throw error;
+        results.push({ error: error.message });
+      }
+    }
+  } finally {
+    setJsonMode(json);
+  }
   const help: string[] = [];
-  for (const t of targets) {
-    let text: string;
-    try {
-      text = await defCommand([t, ...rest], ctx);
-    } catch (error) {
-      if (!(error instanceof AxiError)) throw error;
-      text = renderErrorOutput(error.message, error.code, []);
-    }
-    const m = HELP_RE.exec(text);
-    if (m) {
-      for (const line of m[1]!.split("\n").filter(Boolean)) if (!help.includes(line)) help.push(line);
-      text = text.replace(m[0], "").trimEnd();
-    }
-    sections.push(text);
-  }
+  for (const r of results) for (const h of (r["help"] as string[] | undefined) ?? []) if (!help.includes(h)) help.push(h);
+  const warning = results.find((r) => typeof r["warning"] === "string")?.["warning"];
+  const resolved = results.map((r, i) => ({ r, target: targets[i]! })).filter(({ r }) => typeof r["body"] === "string");
+  const unresolved = results.map((r, i) => ({ r, target: targets[i]! })).filter(({ r }) => typeof r["body"] !== "string");
+  const rows = resolved.map(({ r, target }, i) => {
+    const { body: _body, help: _help, warning: _warning, ...fields } = r;
+    return { n: i + 1, target, ...fields };
+  });
+  const result = (r: Record<string, unknown>): string =>
+    typeof r["error"] === "string" ? r["error"] : Array.isArray(r["matches"]) ? `${(r["matches_total"] as number | undefined) ?? r["matches"].length} matches - run it alone to narrow` : "no match";
+  const head = {
+    ...(typeof warning === "string" ? { warning } : {}),
+    ...(rows.length > 0 ? { defs: rows } : {}),
+    ...(unresolved.length > 0 ? { unresolved: unresolved.map(({ r, target }) => ({ target, result: result(r) })) } : {}),
+  };
   const shownHelp = help.slice(0, 4);
-  const helpText = shownHelp.length > 0 ? `help[${shownHelp.length}]:\n${shownHelp.join("\n")}` : "";
-  if (isJsonMode()) {
-    const defs = targets.map((t, i) => ({ target: t, ...(decode(sections[i]!, { strict: false }) as Record<string, unknown>) }));
-    return out(encode({ defs }), helpText);
-  }
-  return out(...sections.map((text, i) => `target: ${JSON.stringify(targets[i])}\n${text}`), helpText);
+  if (json) return out(block({ ...head, ...(rows.length > 0 ? { defs: rows.map((row, i) => ({ ...row, body: resolved[i]!.r["body"] })) } : {}) }), helpBlock(shownHelp));
+  return out(block(head), ...resolved.map(({ r }, i) => fenced(`body_${i + 1}`, r["body"] as string)), helpBlock(shownHelp));
 }
 
 function detail(ctx: Opened, decls: Declaration[], full: boolean, label: string, extra: Record<string, unknown> = {}, at?: string): string {

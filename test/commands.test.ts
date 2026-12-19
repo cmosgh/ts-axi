@@ -70,15 +70,19 @@ describe("outline", () => {
 });
 
 describe("def", () => {
-  it("takes several targets: one section each, a miss included, one merged help", async () => {
+  it("takes several targets: a defs table, body_<n> fences, misses under unresolved - valid TOON outside the fences", async () => {
     const { stdout, exitCode } = await run("def", "User.save", "isAdmin", "NoSuchName");
     expect(exitCode).toBe(0);
-    expect(stdout).toContain('target: "User.save"\nfile: src/models/user.ts\nline: 13');
-    expect(stdout).toContain('target: "isAdmin"\nfile: src/models/user.ts');
-    expect(stdout).toContain('target: "NoSuchName"\nmatches: 0');
+    const data = toon(stdout.replace(/\n---\n[^]*?\n---(?=\n|$)/g, ' "fenced"'));
+    expect(data["defs"]).toEqual([
+      { n: 1, target: "User.save", file: "src/models/user.ts", line: 13, kind: "method", exported: true },
+      { n: 2, target: "isAdmin", file: "src/models/user.ts", line: 23, kind: "function", exported: true },
+    ]);
+    expect(data["unresolved"]).toEqual([{ target: "NoSuchName", result: "no match" }]);
+    expect(stdout).toContain("body_1:\n---\n13| save(): boolean {");
     expect(stdout.match(/^help\[/gm)).toHaveLength(1);
-    const json = JSON.parse((await run("def", "User.save", "isAdmin", "--json")).stdout) as { defs: Array<{ target: string; line: number }> };
-    expect(json.defs.map((d) => [d.target, d.line])).toEqual([["User.save", 13], ["isAdmin", 23]]);
+    const json = JSON.parse((await run("def", "User.save", "isAdmin", "--json")).stdout) as { defs: Array<{ target: string; body: string }> };
+    expect(json.defs.map((d) => [d.target, d.body.split("\n")[0]])).toEqual([["User.save", "13| save(): boolean {"], ["isAdmin", "23| export function isAdmin(user: User): boolean {"]]);
   });
 
   it("prints one match with a fenced body carrying file line numbers", async () => {
